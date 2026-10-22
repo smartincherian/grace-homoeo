@@ -11,11 +11,14 @@ setGlobalOptions({ region: "asia-south1", maxInstances: 5 });
 let cached: Deps | undefined;
 const deps = (): Deps => (cached ??= realDeps());
 
-const GENERIC = "The summary couldn't be generated, try again.";
+const SUMMARY_FAILED = "The summary couldn't be generated, try again.";
+const SAVE_FAILED = "The key couldn't be saved, try again.";
+const REMOVE_FAILED = "The key couldn't be removed, try again.";
 
-/** Runs a handler; HttpsError passes through, anything else becomes a generic internal error. Never logs messages. */
+/** Runs a handler; HttpsError passes through, anything else becomes an internal error with `fallback` as its message. Never logs messages. */
 async function run<T>(
   name: string,
+  fallback: string,
   data: { clinicId?: unknown; patientId?: unknown } | undefined,
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -34,18 +37,18 @@ async function run<T>(
     const cause = e instanceof HttpsError ? undefined : typeof raw === "number" || (typeof raw === "string" && /^[\w.-]{1,40}$/.test(raw)) ? raw : undefined;
     logger.info(name, { ...ids, ok: false, code, cause });
     if (e instanceof HttpsError) throw e;
-    throw new HttpsError("internal", GENERIC);
+    throw new HttpsError("internal", fallback);
   }
 }
 
 export const saveAiKey = onCall({ enforceAppCheck: false }, (req) =>
-  run("saveAiKey", req.data, () => h.saveAiKey(deps(), req.auth, req.data)),
+  run("saveAiKey", SAVE_FAILED, req.data, () => h.saveAiKey(deps(), req.auth, req.data)),
 );
 export const removeAiKey = onCall({ enforceAppCheck: false }, (req) =>
-  run("removeAiKey", req.data, () => h.removeAiKey(deps(), req.auth, req.data)),
+  run("removeAiKey", REMOVE_FAILED, req.data, () => h.removeAiKey(deps(), req.auth, req.data)),
 );
 export const summarizePatient = onCall({ enforceAppCheck: false }, (req) =>
-  run("summarize", req.data, () => h.summarizePatient(deps(), req.auth, req.data)),
+  run("summarize", SUMMARY_FAILED, req.data, () => h.summarizePatient(deps(), req.auth, req.data)),
 );
 export const cleanupClinic = onDocumentDeleted("clinics/{clinicId}", (e) =>
   h.cleanupClinic(deps(), e.params.clinicId),

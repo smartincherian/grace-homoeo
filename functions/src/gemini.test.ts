@@ -29,6 +29,10 @@ async function err(p: Promise<unknown>): Promise<HttpsError> {
 }
 
 describe("gemini client", () => {
+  it("uses key wording, not summary wording, when saving a key hits a server error", () => {
+    expect(mapGeminiStatus(500, "save").message).toBe("The key couldn't be saved, try again.");
+    expect(mapGeminiStatus(500, "summarize").message).toBe(GENERIC);
+  });
   it("sends key in header, never in URL", async () => {
     const { f, calls } = fake(() => okBody(bullets(3)));
     await generateBullets(f, KEY, "sys", "rec");

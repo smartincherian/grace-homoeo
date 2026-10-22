@@ -5,6 +5,7 @@ export const GEMINI_MODEL = "gemini-2.5-flash-lite";
 const BASE = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}`;
 const TIMEOUT_MS = 30_000;
 const GENERIC = "The summary couldn't be generated, try again.";
+const SAVE_FAILED = "The key couldn't be saved, try again.";
 
 const outputSchema = z.object({
   bullets: z.array(z.string().trim().min(1).max(300)).min(1).max(8),
@@ -21,7 +22,7 @@ export function mapGeminiStatus(status: number, context: "save" | "summarize"): 
   if (status === 429) {
     return new HttpsError("resource-exhausted", "Gemini quota reached for this key, try again later.");
   }
-  return new HttpsError("internal", GENERIC);
+  return new HttpsError("internal", context === "save" ? SAVE_FAILED : GENERIC);
 }
 
 /** Checks the key with a cheap GET. Gemini response bodies are never read into errors. */
