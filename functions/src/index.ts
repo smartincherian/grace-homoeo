@@ -29,7 +29,10 @@ async function run<T>(
     return res;
   } catch (e) {
     const code = e instanceof HttpsError ? e.code : (e as { name?: string })?.name ?? "unknown";
-    logger.info(name, { ...ids, ok: false, code });
+    // gRPC/Node error code only (e.g. 7, "ERR_..."), never the message.
+    const raw = (e as { code?: unknown })?.code;
+    const cause = e instanceof HttpsError ? undefined : typeof raw === "number" || (typeof raw === "string" && /^[\w.-]{1,40}$/.test(raw)) ? raw : undefined;
+    logger.info(name, { ...ids, ok: false, code, cause });
     if (e instanceof HttpsError) throw e;
     throw new HttpsError("internal", GENERIC);
   }

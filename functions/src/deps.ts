@@ -25,7 +25,8 @@ export interface Deps {
 }
 
 export function realDeps(): Deps {
-  if (getApps().length === 0) initializeApp();
+  // Check for the default app by name: firebase-functions creates its own named app when verifying callable auth.
+  if (!getApps().some((a) => a.name === "[DEFAULT]")) initializeApp();
   const db = getFirestore();
   const store: Store = {
     async get(path) {
