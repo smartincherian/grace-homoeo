@@ -1,7 +1,8 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { z } from "zod";
 
-export const GEMINI_MODEL = "gemini-2.5-flash-lite";
+// 2.5 models now 404 for keys that never used them; Google recommends 3.5 Flash-Lite for new projects.
+export const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const BASE = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}`;
 const TIMEOUT_MS = 30_000;
 const GENERIC = "The summary couldn't be generated, try again.";
@@ -21,6 +22,11 @@ export function mapGeminiStatus(status: number, context: "save" | "summarize"): 
         ? "That key was rejected by Gemini."
         : "The clinic's Gemini key was rejected. Ask the owner to replace it in Settings.";
     return new HttpsError("failed-precondition", msg, { reason: "key-rejected" });
+  }
+  if (status === 404) {
+    return new HttpsError("internal", "The AI model isn't available right now. Contact the administrator.", {
+      reason: "http-404",
+    });
   }
   if (status === 429) {
     return new HttpsError("resource-exhausted", "Gemini quota reached for this key, try again later.");
@@ -59,7 +65,7 @@ export async function generateBullets(
         contents: [{ role: "user", parts: [{ text: record }] }],
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 1024,
+          maxOutputTokens: 2048,
           responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT",

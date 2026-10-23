@@ -43,7 +43,7 @@ describe("gemini client", () => {
     expect(body.contents).toEqual([{ role: "user", parts: [{ text: "rec" }] }]);
     expect(body.systemInstruction.parts[0].text).toBe("sys");
     expect(body.generationConfig.temperature).toBe(0.2);
-    expect(body.generationConfig.maxOutputTokens).toBe(1024);
+    expect(body.generationConfig.maxOutputTokens).toBe(2048);
     expect(body.generationConfig.responseMimeType).toBe("application/json");
   });
 
@@ -108,6 +108,9 @@ describe("gemini client", () => {
     expect(e.message).toBe("Gemini quota reached for this key, try again later.");
     e = await err(generateBullets(fake(() => status(500)).f, KEY, "s", "r"));
     expect(e.code).toBe("internal");
+    e = await err(generateBullets(fake(() => status(404)).f, KEY, "s", "r"));
+    expect(e.message).toBe("The AI model isn't available right now. Contact the administrator.");
+    expect(e.details).toEqual({ reason: "http-404" });
     expect(mapGeminiStatus(400, "save").message).toBe("That key was rejected by Gemini.");
   });
 
