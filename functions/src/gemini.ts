@@ -8,6 +8,22 @@ const TIMEOUT_MS = 30_000;
 const GENERIC = "The summary couldn't be generated, try again.";
 const SAVE_FAILED = "The key couldn't be saved, try again.";
 
+// Paid-tier USD per 1M tokens for GEMINI_MODEL (ai.google.dev/gemini-api/docs/pricing); output includes thinking.
+export const PRICE_PER_M = { input: 0.3, output: 2.5 };
+
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+}
+
+/** Estimated paid-tier cost in USD; free-tier keys are not charged. */
+export function estimateCostUsd(u: Usage): number {
+  return (u.inputTokens * PRICE_PER_M.input + (u.outputTokens + u.thinkingTokens) * PRICE_PER_M.output) / 1e6;
+}
+
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+
 const MAX_BULLETS = 8;
 const MAX_CHARS = 300;
 const outputSchema = z.object({ bullets: z.array(z.unknown()) });
@@ -54,7 +70,7 @@ export async function generateBullets(
   key: string,
   system: string,
   record: string,
-): Promise<string[]> {
+): Promise<{ bullets: string[]; usage: Usage }> {
   let res: Response;
   try {
     res = await f(`${BASE}:generateContent`, {
@@ -83,6 +99,7 @@ export async function generateBullets(
   type Reply = {
     candidates?: { finishReason?: unknown; content?: { parts?: { text?: unknown }[] } }[];
     promptFeedback?: { blockReason?: unknown };
+    usageMetadata?: { promptTokenCount?: unknown; candidatesTokenCount?: unknown; thoughtsTokenCount?: unknown };
   };
   let json: Reply;
   try {
@@ -109,7 +126,13 @@ export async function generateBullets(
     .slice(0, MAX_BULLETS)
     .map((b) => (b.length > MAX_CHARS ? `${b.slice(0, MAX_CHARS - 1).trimEnd()}…` : b));
   if (bullets.length === 0) throw failed("no-bullets");
-  return bullets;
+  const u = json.usageMetadata;
+  const usage: Usage = {
+    inputTokens: count(u?.promptTokenCount),
+    outputTokens: count(u?.candidatesTokenCount),
+    thinkingTokens: count(u?.thoughtsTokenCount),
+  };
+  return { bullets, usage };
 }
 
 /** A Gemini enum value (e.g. MAX_TOKENS, SAFETY) safe to log; anything else becomes "none". */

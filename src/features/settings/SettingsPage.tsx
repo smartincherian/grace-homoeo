@@ -9,7 +9,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useParams } from "react-router-dom";
+import { Link as RouterLink, useParams } from "react-router-dom";
 import ClinicMark from "../../components/ClinicMark";
 import { useSetPageTitle } from "../../components/PageChrome";
 import { PageHeader } from "../../components/PageLayout";
@@ -318,6 +318,14 @@ export default function SettingsPage() {
 
       <Section title="AI patient summary">
         <AiSummarySection clinicId={clinicSlug} />
+        <Button
+          variant="outlined"
+          component={RouterLink}
+          to={`/${clinicSlug}/settings/ai-usage`}
+          sx={{ mt: 2 }}
+        >
+          View AI usage
+        </Button>
       </Section>
 
       <Box

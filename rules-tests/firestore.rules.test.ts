@@ -1052,6 +1052,7 @@ describe("ai summary", () => {
       await setDoc(doc(db, "aiUsage/c1"), { n: 1 });
       await setDoc(doc(db, "clinics/c1/settings/ai"), { configured: true });
       await setDoc(doc(db, "clinics/c1/patientSummaries/p1"), { text: "s" });
+      await setDoc(doc(db, "clinics/c1/aiRuns/r1"), { ok: true, costUsd: 0.001 });
       await setDoc(doc(db, "clinics/ex"), {
         name: "E",
         ownerEmail: "e@x.com",
@@ -1113,6 +1114,22 @@ describe("ai summary", () => {
 
   it("the superadmin can delete a summary", async () => {
     await assertSucceeds(deleteDoc(doc(dbFor(SUPER), "clinics/c1/patientSummaries/p1")));
+  });
+
+  it("the owner and superadmin read AI runs; a member does not", async () => {
+    await assertSucceeds(getDocs(collection(dbFor("o@x.com"), "clinics/c1/aiRuns")));
+    await assertSucceeds(getDoc(doc(dbFor(SUPER), "clinics/c1/aiRuns/r1")));
+    await assertFails(getDocs(collection(dbFor("a@x.com"), "clinics/c1/aiRuns")));
+    await assertFails(getDoc(doc(dbFor("t@x.com"), "clinics/c1/aiRuns/r1")));
+  });
+
+  it("no client writes AI runs; only the superadmin deletes them", async () => {
+    for (const email of [SUPER, "o@x.com", "a@x.com"]) {
+      await assertFails(setDoc(doc(dbFor(email), "clinics/c1/aiRuns/r2"), { ok: true }));
+      await assertFails(updateDoc(doc(dbFor(email), "clinics/c1/aiRuns/r1"), { ok: false }));
+    }
+    await assertFails(deleteDoc(doc(dbFor("o@x.com"), "clinics/c1/aiRuns/r1")));
+    await assertSucceeds(deleteDoc(doc(dbFor(SUPER), "clinics/c1/aiRuns/r1")));
   });
 
   it("an expired-trial member cannot delete a summary", async () => {

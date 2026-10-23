@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { HttpsError } from "firebase-functions/v2/https";
-import { generateBullets, validateGeminiKey, mapGeminiStatus, GEMINI_MODEL } from "./gemini";
+import { generateBullets as generate, validateGeminiKey, mapGeminiStatus, estimateCostUsd, GEMINI_MODEL } from "./gemini";
+
+const generateBullets = async (...a: Parameters<typeof generate>) => (await generate(...a)).bullets;
 
 const KEY = "AIzaSECRET123";
 const GENERIC = "The summary couldn't be generated, try again.";
@@ -63,6 +65,23 @@ describe("gemini client", () => {
   it("returns trimmed bullets", async () => {
     const { f } = fake(() => okBody(JSON.stringify({ bullets: ["  a ", "b", " c"] })));
     expect(await generateBullets(f, KEY, "s", "r")).toEqual(["a", "b", "c"]);
+  });
+
+  it("returns token usage from usageMetadata (missing counts are 0)", async () => {
+    const res = () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: bullets(1) }] } }],
+          usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 80 },
+        }),
+        { status: 200 },
+      );
+    expect((await generate(fake(res).f, KEY, "s", "r")).usage).toEqual({ inputTokens: 1200, outputTokens: 80, thinkingTokens: 0 });
+  });
+
+  it("estimates paid-tier cost, thinking billed as output", () => {
+    expect(estimateCostUsd({ inputTokens: 1_000_000, outputTokens: 0, thinkingTokens: 0 })).toBeCloseTo(0.3);
+    expect(estimateCostUsd({ inputTokens: 0, outputTokens: 500_000, thinkingTokens: 500_000 })).toBeCloseTo(2.5);
   });
 
   it("keeps the first 8 bullets when Gemini returns more", async () => {

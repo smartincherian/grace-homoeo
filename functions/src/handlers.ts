@@ -2,7 +2,7 @@ import { HttpsError } from "firebase-functions/v2/https";
 import type { Deps } from "./deps.js";
 import { assertAccess } from "./access.js";
 import { buildCaseRecord, systemInstruction, type Visit } from "./caseRecord.js";
-import { GEMINI_MODEL, generateBullets, validateGeminiKey } from "./gemini.js";
+import { GEMINI_MODEL, estimateCostUsd, generateBullets, validateGeminiKey, type Usage } from "./gemini.js";
 import { checkAndCount } from "./rateLimit.js";
 
 
@@ -24,6 +24,19 @@ export interface SummaryDoc {
   model: string;
   consultationCount: number;
   lastConsultationAt: number | null;
+}
+
+/** One Gemini call, kept at clinics/{id}/aiRuns/{at}_{patientId} for the owner's AI usage page. */
+export interface AiRun extends Usage {
+  at: number;
+  ok: boolean;
+  reason: string;
+  patientId: string;
+  patientName: string;
+  byEmail: string;
+  byName: string;
+  model: string;
+  costUsd: number;
 }
 
 const GENERIC = "The summary couldn't be generated, try again.";
@@ -122,7 +135,36 @@ export async function summarizePatient(deps: Deps, auth: Auth, data: Data): Prom
     lsmc,
     now,
   });
-  const bullets = await generateBullets(deps.fetch, key, systemInstruction(clinic.type), record.text);
+  const run = (ok: boolean, reason: string, usage: Usage): Promise<void> => {
+    const r: AiRun = {
+      at: now,
+      ok,
+      reason,
+      patientId,
+      patientName: String(patient.name ?? "").slice(0, 80),
+      byEmail: caller.email,
+      byName: caller.name || caller.email,
+      model: GEMINI_MODEL,
+      ...usage,
+      costUsd: estimateCostUsd(usage),
+    };
+    // Best effort: a failed usage write never fails the summary.
+    return deps.store.set(`${base}/aiRuns/${now}_${patientId}`, r as unknown as Record<string, unknown>).catch(() => {});
+  };
+  let bullets: string[];
+  try {
+    const out = await generateBullets(deps.fetch, key, systemInstruction(clinic.type), record.text);
+    bullets = out.bullets;
+    await run(true, "", out.usage);
+  } catch (e) {
+    const r = e instanceof HttpsError ? (e.details as { reason?: unknown } | undefined)?.reason : undefined;
+    await run(false, typeof r === "string" ? r : e instanceof HttpsError ? e.code : "unknown", {
+      inputTokens: 0,
+      outputTokens: 0,
+      thinkingTokens: 0,
+    });
+    throw e;
+  }
 
   const doc: SummaryDoc = {
     bullets,
