@@ -35,7 +35,10 @@ async function run<T>(
     // gRPC/Node error code only (e.g. 7, "ERR_..."), never the message.
     const raw = (e as { code?: unknown })?.code;
     const cause = e instanceof HttpsError ? undefined : typeof raw === "number" || (typeof raw === "string" && /^[\w.-]{1,40}$/.test(raw)) ? raw : undefined;
-    logger.info(name, { ...ids, ok: false, code, cause });
+    // Our own reason codes from HttpsError details (e.g. "bad-json:MAX_TOKENS"), never messages.
+    const r = e instanceof HttpsError ? (e.details as { reason?: unknown } | undefined)?.reason : undefined;
+    const reason = typeof r === "string" && /^[\w:.-]{1,60}$/.test(r) ? r : undefined;
+    logger.info(name, { ...ids, ok: false, code, cause, reason });
     if (e instanceof HttpsError) throw e;
     throw new HttpsError("internal", fallback);
   }

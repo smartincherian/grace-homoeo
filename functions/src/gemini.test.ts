@@ -43,7 +43,7 @@ describe("gemini client", () => {
     expect(body.contents).toEqual([{ role: "user", parts: [{ text: "rec" }] }]);
     expect(body.systemInstruction.parts[0].text).toBe("sys");
     expect(body.generationConfig.temperature).toBe(0.2);
-    expect(body.generationConfig.maxOutputTokens).toBe(600);
+    expect(body.generationConfig.maxOutputTokens).toBe(1024);
     expect(body.generationConfig.responseMimeType).toBe("application/json");
   });
 
@@ -63,6 +63,36 @@ describe("gemini client", () => {
   it("returns trimmed bullets", async () => {
     const { f } = fake(() => okBody(JSON.stringify({ bullets: ["  a ", "b", " c"] })));
     expect(await generateBullets(f, KEY, "s", "r")).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps the first 8 bullets when Gemini returns more", async () => {
+    const { f } = fake(() => okBody(bullets(9)));
+    expect(await generateBullets(f, KEY, "s", "r")).toHaveLength(8);
+  });
+
+  it("shortens a bullet over 300 chars instead of failing", async () => {
+    const { f } = fake(() => okBody(bullets(1, 301)));
+    const [b] = await generateBullets(f, KEY, "s", "r");
+    expect(b).toHaveLength(300);
+    expect(b.endsWith("…")).toBe(true);
+  });
+
+  it("joins text split across parts", async () => {
+    const res = () =>
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"bullets":' }, { text: '["a"]}' }] } }] }), {
+        status: 200,
+      });
+    expect(await generateBullets(fake(res).f, KEY, "s", "r")).toEqual(["a"]);
+  });
+
+  it("logs a safe reason for truncated output", async () => {
+    const res = () =>
+      new Response(
+        JSON.stringify({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: '{"bullets":["a' }] } }] }),
+        { status: 200 },
+      );
+    const e = await err(generateBullets(fake(res).f, KEY, "s", "r"));
+    expect(e.details).toEqual({ reason: "bad-json:MAX_TOKENS" });
   });
 
   it("maps statuses", async () => {
@@ -86,9 +116,7 @@ describe("gemini client", () => {
     ["blockReason", () => new Response(JSON.stringify({ promptFeedback: { blockReason: "SAFETY" } }), { status: 200 })],
     ["non-JSON", () => okBody("not json")],
     ["0 bullets", () => okBody(bullets(0))],
-    ["9 bullets", () => okBody(bullets(9))],
-    ["301 chars", () => okBody(bullets(1, 301))],
-    ["empty bullet", () => okBody(JSON.stringify({ bullets: ["a", "b", "  "] }))],
+    ["only blank bullets", () => okBody(JSON.stringify({ bullets: ["  ", ""] }))],
   ];
   for (const [name, res] of bad) {
     it(`${name} -> internal generic`, async () => {

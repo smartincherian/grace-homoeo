@@ -97,7 +97,7 @@ export async function summarizePatient(deps: Deps, auth: Auth, data: Data): Prom
   try {
     key = await deps.kms.decrypt(secret.ciphertext, clinic.id);
   } catch {
-    throw new HttpsError("internal", GENERIC);
+    throw new HttpsError("internal", GENERIC, { reason: "kms" });
   }
 
   const [consultations, lsmc, generalsAll] = await Promise.all([
