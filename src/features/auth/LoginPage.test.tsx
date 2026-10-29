@@ -66,9 +66,9 @@ test("shows the product brand and footer, no clinic Grace text", () => {
     screen.getByRole("heading", { name: "Grace Medica" }),
   ).toBeInTheDocument();
   expect(screen.getByText("Clinic Manager")).toBeInTheDocument();
-  expect(screen.getByText(/developed by/i)).toBeInTheDocument();
+  expect(screen.getByText(/digital partner/i)).toBeInTheDocument();
   expect(screen.queryByLabelText("Scripture")).toBeNull();
-  // The developer credit links to graceissufficient.net; check the rest.
+  // The partner badge links to graceissufficient.net; check the rest.
   container.querySelector("footer")?.remove();
   // The product name is "Grace Medica"; nothing else may mention Grace.
   expect(container.textContent?.replace(/Grace Medica/g, "")).not.toMatch(

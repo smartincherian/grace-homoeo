@@ -28,6 +28,7 @@
     "@tanstack/react-query": "^5.59.0",
     "dayjs": "^1.11.13",
     "firebase": "^10.14.0",
+    "graceissufficient-badge": "github:smartincherian/graceissufficient-badge#v1.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-hook-form": "^7.53.0",
