@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { KeyManagementServiceClient } from "@google-cloud/kms";
@@ -11,7 +12,10 @@ export interface Store {
   set(path: string, data: Record<string, unknown>): Promise<void>;
   delete(path: string): Promise<void>;
   query(collection: string, field: string, value: string): Promise<Record<string, unknown>[]>;
-  transaction<T>(fn: (tx: { get: Store["get"]; set: Store["set"] }) => Promise<T>): Promise<T>;
+  /** Docs whose numeric `field` is >= `min`. */
+  queryFrom(collection: string, field: string, min: number): Promise<Record<string, unknown>[]>;
+  deleteWhere(collection: string, field: string, value: string): Promise<void>;
+  transaction<T>(fn: (tx: Pick<Store, "get" | "set" | "delete" | "query">) => Promise<T>): Promise<T>;
 }
 
 export interface Deps {
@@ -22,6 +26,10 @@ export interface Deps {
   };
   fetch: typeof fetch;
   now(): number;
+  /** Unguessable id for a patient's booking link. */
+  newToken(): string;
+  /** Turnstile secret; "" when not configured (booking then fails closed). */
+  captchaSecret(): string;
 }
 
 export function realDeps(): Deps {
@@ -42,6 +50,19 @@ export function realDeps(): Deps {
       const snap = await db.collection(collection).where(field, "==", value).get();
       return snap.docs.map((d) => d.data() as Record<string, unknown>);
     },
+    async queryFrom(collection, field, min) {
+      const snap = await db.collection(collection).where(field, ">=", min).get();
+      return snap.docs.map((d) => d.data() as Record<string, unknown>);
+    },
+    async deleteWhere(collection, field, value) {
+      for (;;) {
+        const snap = await db.collection(collection).where(field, "==", value).limit(400).get();
+        if (snap.empty) return;
+        const batch = db.batch();
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    },
     transaction(fn) {
       return db.runTransaction((t) =>
         fn({
@@ -51,6 +72,13 @@ export function realDeps(): Deps {
           },
           async set(path, data) {
             t.set(db.doc(path), data);
+          },
+          async delete(path) {
+            t.delete(db.doc(path));
+          },
+          async query(collection, field, value) {
+            const snap = await t.get(db.collection(collection).where(field, "==", value));
+            return snap.docs.map((d) => d.data() as Record<string, unknown>);
           },
         }),
       );
@@ -64,5 +92,12 @@ export function realDeps(): Deps {
     encrypt: (plain, aad) => lazy().encrypt(plain, aad),
     decrypt: (cipher, aad) => lazy().decrypt(cipher, aad),
   };
-  return { store, kms, fetch, now: Date.now };
+  return {
+    store,
+    kms,
+    fetch,
+    now: Date.now,
+    newToken: () => randomBytes(24).toString("base64url"),
+    captchaSecret: () => process.env.TURNSTILE_SECRET ?? "",
+  };
 }

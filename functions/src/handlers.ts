@@ -140,4 +140,6 @@ export async function summarizePatient(deps: Deps, auth: Auth, data: Data): Prom
 export async function cleanupClinic(deps: Deps, clinicId: string): Promise<void> {
   await deps.store.delete(`aiSecrets/${clinicId}`);
   await deps.store.delete(`aiUsage/${clinicId}`);
+  await deps.store.delete(`onlineBookingUsage/${clinicId}`);
+  await deps.store.deleteWhere("onlineBookings", "clinicId", clinicId);
 }

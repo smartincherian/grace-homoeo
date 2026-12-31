@@ -15,7 +15,9 @@ function make(docs: Record<string, Record<string, unknown>> = {}, opts: { gemini
       [...m.entries()]
         .filter(([p, d]) => p.startsWith(col + "/") && !p.slice(col.length + 1).includes("/") && d[field] === value)
         .map(([, d]) => d),
-    transaction: async (fn) => fn({ get: store.get, set: store.set }),
+    queryFrom: async () => [],
+    deleteWhere: async () => {},
+    transaction: async (fn) => fn(store),
   };
   const bodies: string[] = [];
   const fetchFn = (async (_url: string, init?: RequestInit) => {
@@ -40,6 +42,8 @@ function make(docs: Record<string, Record<string, unknown>> = {}, opts: { gemini
     },
     fetch: fetchFn,
     now: () => 1_000_000_000_000,
+    newToken: () => "t",
+    captchaSecret: () => "",
   };
   return { deps, m, bodies };
 }
