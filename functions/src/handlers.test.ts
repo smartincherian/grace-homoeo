@@ -44,6 +44,7 @@ function make(docs: Record<string, Record<string, unknown>> = {}, opts: { gemini
     now: () => 1_000_000_000_000,
     newToken: () => "t",
     captchaSecret: () => "",
+    captchaHosts: () => [],
   };
   return { deps, m, bodies };
 }

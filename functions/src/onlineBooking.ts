@@ -9,6 +9,8 @@ export const PHONE_LIMIT = 2;
 export const HOUR_LIMIT = 30;
 export const DAY_LIMIT = 100;
 const TOKEN = /^[A-Za-z0-9_-]{20,64}$/;
+/** Must match the `action` in src/features/publicBooking/Turnstile.tsx. */
+const CAPTCHA_ACTION = "booking";
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 type Doc = Record<string, unknown>;
@@ -120,13 +122,23 @@ export async function getBookingPage(deps: Deps, data: Data): Promise<BookingPag
 async function checkCaptcha(deps: Deps, token: string): Promise<void> {
   const secret = deps.captchaSecret();
   if (!secret) throw new HttpsError("internal", "Online booking isn't available right now.");
-  const res = await deps.fetch(VERIFY_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ secret, response: token }).toString(),
-  });
-  const out = (await res.json().catch(() => null)) as { success?: unknown } | null;
-  if (out?.success !== true) {
+  let passed = false;
+  try {
+    const res = await deps.fetch(VERIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ secret, response: token }).toString(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const out = (res.ok ? await res.json() : {}) as Doc;
+    const hosts = deps.captchaHosts();
+    passed =
+      out.success === true &&
+      (hosts === null || (out.action === CAPTCHA_ACTION && hosts.includes(str(out.hostname))));
+  } catch {
+    // Unreachable or not JSON: stays refused.
+  }
+  if (!passed) {
     throw refuse("permission-denied", "The security check didn't pass. Please try again.", "captcha");
   }
 }

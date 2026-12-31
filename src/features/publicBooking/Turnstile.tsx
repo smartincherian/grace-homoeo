@@ -55,6 +55,8 @@ export default function Turnstile({
         if (gone || !box.current) return;
         id = api.render(box.current, {
           sitekey: siteKey,
+          // The server refuses passes with any other action.
+          action: "booking",
           size: "flexible",
           theme: "light",
           callback: (t: string) => cb.current(t),

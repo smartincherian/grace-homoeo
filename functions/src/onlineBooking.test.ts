@@ -33,7 +33,7 @@ const base = (mode = "instant"): Docs => ({
   },
 });
 
-function make(docs: Docs = base(), opts: { captcha?: boolean; secret?: string } = {}) {
+function make(docs: Docs = base(), opts: { captcha?: boolean; secret?: string; verify?: object; httpStatus?: number; hosts?: string[] | null } = {}) {
   const m = new Map(Object.entries(docs));
   const clock = { now: NOW };
   let n = 0;
@@ -60,11 +60,15 @@ function make(docs: Docs = base(), opts: { captcha?: boolean; secret?: string } 
     kms: { encrypt: async (p) => p, decrypt: async (c) => c },
     fetch: (async (url: string, init?: RequestInit) => {
       calls.push({ url, body: String(init?.body) });
-      return new Response(JSON.stringify({ success: opts.captcha ?? true }));
+      return new Response(
+        JSON.stringify({ success: opts.captcha ?? true, action: "booking", hostname: "gracemedica.web.app", ...opts.verify }),
+        { status: opts.httpStatus ?? 200 },
+      );
     }) as unknown as typeof fetch,
     now: () => clock.now,
     newToken: () => `token-${String(++n).padStart(26, "0")}`,
     captchaSecret: () => opts.secret ?? "s3cret",
+    captchaHosts: () => (opts.hosts === undefined ? ["gracemedica.web.app"] : opts.hosts),
   };
   return { deps, m, clock, calls };
 }
@@ -164,6 +168,17 @@ describe("bookOnline", () => {
     const none = make(base(), { secret: "" });
     expect((await fail(bookOnline(none.deps, req()))).code).toBe("internal");
     expect(none.calls).toHaveLength(0);
+  });
+
+  it("refuses a pass from another form, another site, or a failed check", async () => {
+    for (const o of [{ verify: { action: "login" } }, { verify: { hostname: "evil.example" } }, { verify: { hostname: undefined } }, { httpStatus: 500 }])
+      expect((await fail(bookOnline(make(base(), o).deps, req()))).reason).toBe("captcha");
+    const down = make();
+    down.deps.fetch = (async () => { throw new Error("timeout"); }) as unknown as typeof fetch;
+    expect((await fail(bookOnline(down.deps, req()))).reason).toBe("captcha");
+    // Cloudflare's test keys (emulator only) report neither.
+    const emu = make(base(), { hosts: null, verify: { action: undefined, hostname: "example.com" } });
+    expect((await bookOnline(emu.deps, req())).status).toBe("booked");
   });
 
   it("allows two upcoming bookings per phone, however it is typed", async () => {

@@ -6,6 +6,9 @@ import { kmsCrypto, KMS_KEY } from "./crypto.js";
 
 export const SUPER = "smartin.cherian@gmail.com";
 
+/** Where the app is served; the Turnstile widget allows the same list. */
+export const APP_HOSTS = ["gracemedica.web.app", "grace-homoeo.web.app"];
+
 /** Thin wrapper over admin Firestore, easy to fake in tests. Paths are full document/collection paths. */
 export interface Store {
   get(path: string): Promise<Record<string, unknown> | null>;
@@ -30,6 +33,8 @@ export interface Deps {
   newToken(): string;
   /** Turnstile secret; "" when not configured (booking then fails closed). */
   captchaSecret(): string;
+  /** Sites whose bot-check passes count; null skips the action/site check (emulator test keys). */
+  captchaHosts(): string[] | null;
 }
 
 export function realDeps(): Deps {
@@ -99,5 +104,6 @@ export function realDeps(): Deps {
     now: Date.now,
     newToken: () => randomBytes(24).toString("base64url"),
     captchaSecret: () => process.env.TURNSTILE_SECRET ?? "",
+    captchaHosts: () => (process.env.FUNCTIONS_EMULATOR === "true" ? null : APP_HOSTS),
   };
 }
