@@ -667,6 +667,66 @@ describe("bookings", () => {
     await assertSucceeds(setDoc(doc(a, histPath(s3, 9)), closed("a@x.com")));
   });
 
+  describe("online booking", () => {
+    const path = "clinics/c1/settings/onlineBooking";
+    const setting = (patch: Record<string, unknown> = {}) => ({
+      enabled: true,
+      confirmMode: "approve",
+      updatedAt: 1,
+      updatedBy: "o@x.com",
+      ...patch,
+    });
+    const seedRequest = () =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(
+          doc(ctx.firestore(), apptPath(start)),
+          appt(start, { status: "requested", createdBy: "online" }),
+        );
+      });
+
+    it("the owner sets it, members read it, others don't", async () => {
+      const o = doc(dbFor("o@x.com"), path);
+      await assertSucceeds(setDoc(o, setting()));
+      await assertSucceeds(setDoc(o, setting({ enabled: false, confirmMode: "instant" })));
+      await assertFails(setDoc(o, setting({ confirmMode: "maybe" })));
+      await assertFails(setDoc(o, { enabled: true, updatedAt: 1, updatedBy: "o@x.com" }));
+      await assertFails(setDoc(o, setting({ extra: 1 })));
+      await assertFails(setDoc(doc(dbFor("a@x.com"), path), setting({ updatedBy: "a@x.com" })));
+      await assertSucceeds(getDoc(doc(dbFor("a@x.com"), path)));
+      await assertFails(getDoc(doc(dbFor("t@x.com"), path)));
+      await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), path)));
+    });
+
+    it("members accept a request, but can't create one or undo accepting", async () => {
+      const db = dbFor("a@x.com");
+      await assertFails(setDoc(doc(db, apptPath(start)), appt(start, { status: "requested" })));
+      await seedRequest();
+      const ref = doc(db, apptPath(start));
+      await assertSucceeds(updateDoc(ref, { status: "booked" }));
+      await assertFails(updateDoc(ref, { status: "requested" }));
+    });
+
+    it("members decline a request into history", async () => {
+      await seedRequest();
+      const db = dbFor("a@x.com");
+      const b = writeBatch(db);
+      b.set(doc(db, histPath(start)), hist(start, { status: "declined", createdBy: "online" }));
+      b.delete(doc(db, apptPath(start)));
+      await assertSucceeds(b.commit());
+    });
+
+    it("nobody reads or writes links and counters, nor books without signing in", async () => {
+      const anon = env.unauthenticatedContext().firestore();
+      for (const db of [anon, dbFor("o@x.com"), dbFor(SUPER)])
+        for (const p of ["onlineBookings/tok", "onlineBookingUsage/c1"]) {
+          await assertFails(getDoc(doc(db, p)));
+          await assertFails(setDoc(doc(db, p), { clinicId: "c1" }));
+        }
+      await assertFails(setDoc(doc(anon, apptPath(start)), appt(start, { createdBy: "online" })));
+      await assertFails(getDocs(collection(anon, "clinics/c1/appointments")));
+    });
+  });
+
   describe("schedule", () => {
     const sched = (patch: Record<string, unknown> = {}) => ({
       slotMinutes: 15,

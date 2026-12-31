@@ -42,7 +42,7 @@ service cloud.firestore {
     // Keep in sync with RESERVED_SLUGS in src/lib/clinic.ts.
     function reservedSlugs() {
       return ['login', 'admin', 'access', 'patients', 'inventory', 'calculator', 'funds', 'clinics',
-              'people', 'settings', 'staff', 'bookings', 'verify-email', 'setup', 'signup'];
+              'people', 'settings', 'staff', 'bookings', 'verify-email', 'setup', 'signup', 'book'];
     }
 
     // Mirrors CLINIC_TYPES in src/lib/clinicType.ts; a missing type means homoeo.
@@ -110,6 +110,15 @@ service cloud.firestore {
         && d.updatedAt is number
         && d.updatedBy == authEmail();
     }
+    // Public booking link: on/off, and whether bookings confirm themselves.
+    function validOnlineBooking(d) {
+      return d.keys().hasOnly(['enabled', 'confirmMode', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['enabled', 'confirmMode', 'updatedAt', 'updatedBy'])
+        && d.enabled is bool
+        && d.confirmMode in ['instant', 'approve']
+        && d.updatedAt is number
+        && d.updatedBy == authEmail();
+    }
     // Field types shared by appointments and their history copies.
     function apptFieldsOk(d) {
       return d.start is int && d.end is int && d.date is int
@@ -127,14 +136,15 @@ service cloud.firestore {
       return d.keys().hasOnly(['date', 'start', 'end', 'patientId', 'patientName', 'phone', 'serialNo', 'status', 'note', 'createdBy', 'createdAt', 'consultationId'])
         && d.keys().hasAll(['date', 'start', 'end', 'patientId', 'patientName', 'phone', 'serialNo', 'status', 'note', 'createdBy', 'createdAt', 'consultationId'])
         && apptFieldsOk(d)
-        && d.status in ['booked', 'arrived', 'done'];
+        // 'requested' (an online booking awaiting the clinic) is written by functions only.
+        && d.status in ['requested', 'booked', 'arrived', 'done'];
     }
     // History copy: the 12 appointment fields plus closedAt and closedBy.
     function validClosed(d) {
       return d.keys().hasOnly(['date', 'start', 'end', 'patientId', 'patientName', 'phone', 'serialNo', 'status', 'note', 'createdBy', 'createdAt', 'consultationId', 'closedAt', 'closedBy'])
         && d.keys().hasAll(['date', 'start', 'end', 'patientId', 'patientName', 'phone', 'serialNo', 'status', 'note', 'createdBy', 'createdAt', 'consultationId', 'closedAt', 'closedBy'])
         && apptFieldsOk(d)
-        && d.status in ['cancelled', 'no-show']
+        && d.status in ['cancelled', 'no-show', 'declined']
         && d.closedAt is int
         && d.closedBy == authEmail();
     }
@@ -245,7 +255,8 @@ service cloud.firestore {
         allow read: if member(clinicId);
         allow create, update: if manager(clinicId) && canWrite(clinicId)
           && ((docId == 'branding' && validBranding(request.resource.data))
-              || (docId == 'schedule' && validSchedule(request.resource.data)));
+              || (docId == 'schedule' && validSchedule(request.resource.data))
+              || (docId == 'onlineBooking' && validOnlineBooking(request.resource.data)));
         allow delete: if manager(clinicId) && canWrite(clinicId) && (docId == 'branding' || docId == 'schedule');
         // The superadmin may clear any settings doc (deleting a whole clinic, incl. settings/ai).
         allow delete: if superadmin();
@@ -262,6 +273,8 @@ service cloud.firestore {
           && request.resource.data.end > request.time.toMillis();
         allow update: if member(clinicId) && canWrite(clinicId)
           && validAppt(request.resource.data)
+          // Accepting a request is one-way.
+          && (request.resource.data.status != 'requested' || resource.data.status == 'requested')
           && request.resource.data.start == resource.data.start
           && request.resource.data.end == resource.data.end
           && request.resource.data.date == resource.data.date
@@ -327,6 +340,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /aiUsage/{id} {
+      allow read, write: if false;
+    }
+    // Patients' booking links and their counters: Cloud Functions only.
+    match /onlineBookings/{token} {
+      allow read, write: if false;
+    }
+    match /onlineBookingUsage/{id} {
       allow read, write: if false;
     }
 

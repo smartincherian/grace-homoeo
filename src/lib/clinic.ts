@@ -24,6 +24,7 @@ export const RESERVED_SLUGS: readonly string[] = [
   "verify-email",
   "setup",
   "signup",
+  "book",
 ];
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
