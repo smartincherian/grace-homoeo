@@ -33,11 +33,13 @@ vi.mock("../../lib/clinic", () => ({
 }));
 
 import {
+  acceptRequest,
   bookAppointment,
   closeAppointment,
   listDayHistory,
   listPatientChoices,
   markArrived,
+  RequestGoneError,
   SlotTakenError,
 } from "./bookingsRepo";
 
@@ -120,6 +122,29 @@ describe("bookingsRepo", () => {
     createdAt: 777,
     consultationId: null,
   };
+
+  it("accepts only the very request that was shown", async () => {
+    const update = vi.fn();
+    const stored = (d: unknown) =>
+      runTransaction.mockImplementation(
+        async (_d: unknown, fn: (t: unknown) => unknown) =>
+          fn({ get: async () => ({ data: () => d }), update }),
+      );
+    const a = { ...appt, status: "requested" as const };
+    // Cancelled; answered already; or cancelled and re-booked by someone else.
+    for (const d of [
+      undefined,
+      { status: "booked", createdAt: 777 },
+      { status: "requested", createdAt: 778 },
+    ]) {
+      stored(d);
+      await expect(acceptRequest(a)).rejects.toBeInstanceOf(RequestGoneError);
+    }
+    expect(update).not.toHaveBeenCalled();
+    stored({ status: "requested", createdAt: 777 });
+    await acceptRequest(a);
+    expect(update.mock.calls[0][1]).toEqual({ status: "booked" });
+  });
 
   it("closeAppointment writes history and deletes in one batch", async () => {
     await closeAppointment(appt, "no-show", "b@x.com");

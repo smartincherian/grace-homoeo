@@ -11,7 +11,8 @@ import { clinicCollection } from "./clinic";
 export const APPOINTMENTS = "appointments";
 export const APPOINTMENT_HISTORY = "appointmentHistory";
 
-export type AppointmentStatus = "booked" | "arrived" | "done";
+/** "requested" = an online booking waiting for the clinic to accept it. */
+export type AppointmentStatus = "requested" | "booked" | "arrived" | "done";
 
 export interface Appointment {
   id: string;
@@ -29,8 +30,10 @@ export interface Appointment {
   consultationId: string | null;
 }
 
+export type ClosedStatus = "cancelled" | "no-show" | "declined";
+
 export interface ClosedAppointment extends Omit<Appointment, "status"> {
-  status: "cancelled" | "no-show";
+  status: ClosedStatus;
   closedAt: number;
   closedBy: string;
 }
@@ -88,6 +91,32 @@ export async function listFutureAppointments(
     .map(toAppointment)
     .filter((a) => a.end > now)
     .sort((a, b) => a.start - b.start);
+}
+
+/** Online requests still waiting for an answer, on any upcoming day. */
+export async function listRequests(
+  clinicId: string,
+  now: number,
+): Promise<Appointment[]> {
+  const snap = await getDocs(
+    query(
+      clinicCollection(APPOINTMENTS, clinicId),
+      where("status", "==", "requested"),
+    ),
+  );
+  return snap.docs
+    .map(toAppointment)
+    .filter((a) => a.end > now)
+    .sort((a, b) => a.start - b.start);
+}
+
+export function useRequests(clinicId: string | undefined) {
+  return useQuery({
+    queryKey: ["appointments", "requests", clinicId],
+    queryFn: () => listRequests(clinicId as string, Date.now()),
+    enabled: !!clinicId,
+    refetchInterval: 60_000,
+  });
 }
 
 export function useDayAppointments(clinicId: string, dayStart: number) {

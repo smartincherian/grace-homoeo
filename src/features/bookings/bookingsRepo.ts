@@ -13,6 +13,7 @@ import {
   historyId,
   type Appointment,
   type ClosedAppointment,
+  type ClosedStatus,
 } from "../../lib/appointments";
 import { clinicCollection, clinicDoc, getActiveClinic } from "../../lib/clinic";
 import { db } from "../../lib/firebase";
@@ -56,7 +57,7 @@ export async function bookAppointment(
 
 export async function closeAppointment(
   a: Appointment,
-  status: "cancelled" | "no-show",
+  status: ClosedStatus,
   by: string,
 ): Promise<void> {
   const clinicId = getActiveClinic();
@@ -71,6 +72,28 @@ export async function closeAppointment(
   });
   batch.delete(clinicDoc(APPOINTMENTS, a.id, clinicId));
   await batch.commit();
+}
+
+export class RequestGoneError extends Error {
+  constructor() {
+    super("Request cancelled or already answered");
+    this.name = "RequestGoneError";
+  }
+}
+
+/**
+ * Confirms an online request. The id is only the slot, so after the patient
+ * cancels it may hold someone else's booking: check it is still this one.
+ */
+export async function acceptRequest(a: Appointment): Promise<void> {
+  const ref = clinicDoc(APPOINTMENTS, a.id, getActiveClinic());
+  await runTransaction(db, async (tx) => {
+    const d = (await tx.get(ref)).data();
+    if (d?.status !== "requested" || d.createdAt !== a.createdAt) {
+      throw new RequestGoneError();
+    }
+    tx.update(ref, { status: "booked" });
+  });
 }
 
 export async function markArrived(id: string): Promise<void> {

@@ -1,5 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import {
+  Badge,
   Box,
   BottomNavigation,
   BottomNavigationAction,
@@ -46,6 +47,7 @@ import { useBranding } from "../lib/useBranding";
 import { LINE, TOKENS, initials } from "../theme/theme";
 import { canManageClinic, isSuperadmin } from "../lib/access";
 import { useClinic } from "../lib/clinicQueries";
+import { useRequests } from "../lib/appointments";
 
 const NAV = [
   { to: "patients", label: "Patients", icon: <PeopleIcon /> },
@@ -83,6 +85,19 @@ function ShellInner({
     ...NAV,
     ...(canManageClinic(membership, clinicSlug) ? [STAFF_NAV] : []),
   ];
+  const waiting = useRequests(clinicId).data?.length ?? 0;
+  const iconOf = (n: (typeof NAV)[number]) =>
+    n.to === "bookings" && waiting > 0 ? (
+      <Badge
+        badgeContent={waiting}
+        color="error"
+        aria-label={`${waiting} online ${waiting === 1 ? "request" : "requests"} waiting`}
+      >
+        {n.icon}
+      </Badge>
+    ) : (
+      n.icon
+    );
   const section = pathname.split("/")[2];
   const current = navItems.find((n) => n.to === section)?.to ?? "patients";
   const isRoot =
@@ -286,7 +301,7 @@ function ShellInner({
                       },
                     }}
                   >
-                    {n.icon}
+                    {iconOf(n)}
                     {n.label}
                   </Box>
                 );
@@ -490,7 +505,7 @@ function ShellInner({
               to={sectionHref(n.to)}
               value={n.to}
               label={n.label}
-              icon={n.icon}
+              icon={iconOf(n)}
               sx={BOTTOM_ACTION_SX}
             />
           ))}

@@ -43,9 +43,11 @@ const state = vi.hoisted(() => ({
   history: [] as ClosedAppointment[],
   owner: false,
   days: [] as number[],
+  requests: [] as Appointment[],
 }));
 const closeAsync = vi.hoisted(() => vi.fn());
 const arrivedAsync = vi.hoisted(() => vi.fn());
+const acceptAsync = vi.hoisted(() => vi.fn());
 const showToast = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/schedule", async (orig) => ({
@@ -58,9 +60,11 @@ vi.mock("../../lib/appointments", async (orig) => ({
     state.days.push(day);
     return { data: state.appts, status: "success" };
   },
+  useRequests: () => ({ data: state.requests }),
 }));
 vi.mock("./useBookings", () => ({
   useDayHistory: () => ({ data: state.history, status: "success" }),
+  useAcceptRequest: () => ({ mutateAsync: acceptAsync, isPending: false }),
   useCloseAppointment: () => ({ mutateAsync: closeAsync, isPending: false }),
   useMarkArrived: () => ({ mutateAsync: arrivedAsync, isPending: false }),
   usePatientChoices: () => ({ data: [], status: "success" }),
@@ -68,6 +72,10 @@ vi.mock("./useBookings", () => ({
 }));
 vi.mock("../../lib/clinicQueries", () => ({
   useClinicTimeZone: () => "Asia/Kolkata",
+  useClinic: () => ({ data: { name: "Sunrise" } }),
+}));
+vi.mock("../../lib/useBranding", () => ({
+  useBranding: () => ({ data: undefined }),
 }));
 vi.mock("../auth/AuthGuard", () => ({
   useMembership: () => ({
@@ -111,6 +119,8 @@ beforeEach(() => {
   state.history = [];
   state.owner = false;
   state.days = [];
+  state.requests = [];
+  acceptAsync.mockReset().mockResolvedValue(undefined);
   closeAsync.mockReset().mockResolvedValue(undefined);
   arrivedAsync.mockReset().mockResolvedValue(undefined);
   showToast.mockReset();
@@ -347,4 +357,56 @@ test("a done appointment offers View consultation only", async () => {
   expect(screen.getByTestId("where").textContent).toBe(
     "/c1/patients/p1/consultations/k9",
   );
+});
+
+describe("online requests", () => {
+  const request = () =>
+    appt({ status: "requested", createdBy: "online", phone: "9876543210" });
+
+  test("a request on another day is listed and can be accepted, then WhatsApp is offered", async () => {
+    const user = userEvent.setup();
+    state.requests = [request()];
+    renderPage("/c1/bookings?day=2026-11-03");
+    expect(screen.getByText("1 online request waiting")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Accept Asha" }));
+    expect(acceptAsync).toHaveBeenCalledWith(state.requests[0]);
+    const link = await screen.findByRole("link", { name: "Open WhatsApp" });
+    const href = decodeURIComponent(link.getAttribute("href")!);
+    expect(href).toContain("https://wa.me/919876543210?text=Hello Asha");
+    expect(href).toContain("Sunrise on 2 Nov 2026 at 9:30 AM is confirmed");
+  });
+
+  test("declining asks first, records it and offers the booking link", async () => {
+    const user = userEvent.setup();
+    state.requests = [request()];
+    renderPage("/c1/bookings?day=2026-11-03");
+    await user.click(screen.getByRole("button", { name: "Decline Asha" }));
+    expect(closeAsync).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    expect(closeAsync.mock.calls[0][0]).toMatchObject({ status: "declined" });
+    const link = await screen.findByRole("link", { name: "Open WhatsApp" });
+    expect(decodeURIComponent(link.getAttribute("href")!)).toContain("/book/c1");
+  });
+
+  test("a request in the day view has no other actions", () => {
+    state.appts = [request()];
+    renderPage();
+    expect(screen.getByText("Request")).toBeInTheDocument();
+    expect(screen.getByText("Booked online")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /Asha/ }).map((b) => b.textContent),
+    ).toEqual(["Accept", "Decline"]);
+  });
+
+  test("a request that is gone says so", async () => {
+    const user = userEvent.setup();
+    const { RequestGoneError } = await import("./bookingsRepo");
+    acceptAsync.mockRejectedValue(new RequestGoneError());
+    state.requests = [request()];
+    renderPage("/c1/bookings?day=2026-11-03");
+    await user.click(screen.getByRole("button", { name: "Accept Asha" }));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith("This request was cancelled or already answered.", "error"),
+    );
+  });
 });

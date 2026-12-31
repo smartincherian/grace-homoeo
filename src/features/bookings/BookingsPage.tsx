@@ -19,7 +19,12 @@ import {
 } from "react-router-dom";
 import { dayRows, type DayRow } from "./dayRows";
 import BookDialog from "./BookDialog";
+import RequestActions from "./RequestActions";
+import RequestList from "./RequestList";
+import TellPatientDialog, { type Answered } from "./TellPatientDialog";
+import { RequestGoneError } from "./bookingsRepo";
 import {
+  useAcceptRequest,
   useCloseAppointment,
   useDayHistory,
   useMarkArrived,
@@ -32,10 +37,15 @@ import {
 } from "../../lib/schedule";
 import {
   useDayAppointments,
+  useRequests,
   type Appointment,
   type AppointmentStatus,
+  type ClosedStatus,
 } from "../../lib/appointments";
-import { useClinicTimeZone } from "../../lib/clinicQueries";
+import { displayNameOf } from "../../lib/branding";
+import { useClinic, useClinicTimeZone } from "../../lib/clinicQueries";
+import { ONLINE } from "../../lib/onlineBooking";
+import { useBranding } from "../../lib/useBranding";
 import {
   addDaysInZone,
   dateInputToZonedMs,
@@ -62,12 +72,37 @@ const STATUS_CHIP: Record<
   AppointmentStatus,
   { label: string; color: "primary" | "warning" | "success" }
 > = {
+  requested: { label: "Request", color: "warning" },
   booked: { label: "Booked", color: "primary" },
   arrived: { label: "Arrived", color: "warning" },
   done: { label: "Done", color: "success" },
 };
 
-type Closing = { appointment: Appointment; status: "cancelled" | "no-show" };
+type Closing = { appointment: Appointment; status: ClosedStatus };
+
+const CLOSED: Record<
+  ClosedStatus,
+  { label: string; title: string; confirm: string; done: string }
+> = {
+  cancelled: {
+    label: "Cancelled",
+    title: "Cancel appointment?",
+    confirm: "Cancel appointment",
+    done: "Appointment cancelled",
+  },
+  "no-show": {
+    label: "No-show",
+    title: "Mark no-show?",
+    confirm: "Mark no-show",
+    done: "Marked no-show",
+  },
+  declined: {
+    label: "Declined",
+    title: "Decline request?",
+    confirm: "Decline",
+    done: "Request declined",
+  },
+};
 
 const weekdayName = (ms: number, tz: string) =>
   new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: tz }).format(
@@ -110,9 +145,16 @@ export default function BookingsPage() {
   const history = useDayHistory(clinicSlug, dayStart);
   const close = useCloseAppointment();
   const arrived = useMarkArrived();
+  const accept = useAcceptRequest();
+  const requests = useRequests(clinicSlug);
+  const clinicName = displayNameOf(
+    useBranding(clinicSlug).data,
+    useClinic(clinicSlug).data?.name,
+  );
 
   const [booking, setBooking] = useState<DayRow | null>(null);
   const [closing, setClosing] = useState<Closing | null>(null);
+  const [answered, setAnswered] = useState<Answered | null>(null);
 
   const s = schedule.data;
   const holiday = s ? holidayOn(dayStart, s) : undefined;
@@ -148,22 +190,44 @@ export default function BookingsPage() {
     }
   };
 
+  const acceptOnline = async (a: Appointment) => {
+    try {
+      await accept.mutateAsync(a);
+      setAnswered({ appointment: a, accepted: true });
+    } catch (e) {
+      showToast(
+        e instanceof RequestGoneError
+          ? "This request was cancelled or already answered."
+          : "Could not accept the request. Please try again.",
+        "error",
+      );
+    }
+  };
+  const requestHandlers = {
+    onAccept: (a: Appointment) => void acceptOnline(a),
+    onDecline: (a: Appointment) =>
+      setClosing({ appointment: a, status: "declined" }),
+    busy: accept.isPending || close.isPending,
+  };
+
   const confirmClose = async () => {
     const c = closing;
     setClosing(null);
     if (!c) return;
     try {
       await close.mutateAsync({ ...c, by });
-      showToast(
-        c.status === "cancelled" ? "Appointment cancelled" : "Marked no-show",
-        "success",
-      );
+      showToast(CLOSED[c.status].done, "success");
+      if (c.status === "declined") {
+        setAnswered({ appointment: c.appointment, accepted: false });
+      }
     } catch {
       showToast("Could not update the appointment. Please try again.", "error");
     }
   };
 
   const actionsFor = (a: Appointment): RowAction[] => {
+    // A request is answered with its own Accept / Decline buttons.
+    if (a.status === "requested") return [];
     if (a.status === "done") {
       return a.patientId && a.consultationId
         ? [
@@ -306,6 +370,11 @@ export default function BookingsPage() {
           </Stack>
         }
       />
+      <RequestList
+        requests={requests.data ?? []}
+        tz={tz}
+        {...requestHandlers}
+      />
       {banners}
       <QueryStates
         status={status}
@@ -328,6 +397,10 @@ export default function BookingsPage() {
                     <Stack component="span" spacing={0.25}>
                       {a.phone && <span>{a.phone}</span>}
                       {a.note && <span>{a.note}</span>}
+                      {a.createdBy === ONLINE && <span>Booked online</span>}
+                      {a.status === "requested" && (
+                        <RequestActions appointment={a} {...requestHandlers} />
+                      )}
                     </Stack>
                   }
                   trailing={
@@ -380,7 +453,7 @@ export default function BookingsPage() {
                     mb: 1,
                   }}
                 >
-                  {`${h.status === "cancelled" ? "Cancelled" : "No-show"} · ${h.patientName}`}
+                  {`${CLOSED[h.status].label} · ${h.patientName}`}
                 </Typography>
               ))}
             </Box>
@@ -396,22 +469,25 @@ export default function BookingsPage() {
       )}
       <ConfirmDialog
         open={!!closing}
-        title={
-          closing?.status === "no-show"
-            ? "Mark no-show?"
-            : "Cancel appointment?"
-        }
+        title={closing ? CLOSED[closing.status].title : ""}
         message={
           closing
             ? `${closing.appointment.patientName} at ${formatZonedTime(closing.appointment.start, tz)}. The slot becomes free again.`
             : ""
         }
-        confirmLabel={
-          closing?.status === "no-show" ? "Mark no-show" : "Cancel appointment"
-        }
+        confirmLabel={closing ? CLOSED[closing.status].confirm : ""}
         onConfirm={() => void confirmClose()}
         onClose={() => setClosing(null)}
       />
+      {answered && (
+        <TellPatientDialog
+          answered={answered}
+          clinicId={clinicSlug}
+          clinicName={clinicName}
+          tz={tz}
+          onClose={() => setAnswered(null)}
+        />
+      )}
     </Box>
   );
 }

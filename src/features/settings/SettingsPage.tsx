@@ -24,6 +24,7 @@ import { CARD_SX, GRADIENT, TOKENS } from "../../theme/theme";
 import { resizeLogo } from "./resizeLogo";
 import ClinicHoursSection from "./ClinicHoursSection";
 import AiSummarySection from "./AiSummarySection";
+import OnlineBookingSection from "./OnlineBookingSection";
 
 const NAME_MAX = 60;
 const CONTACT_MAX = 120;
@@ -315,6 +316,13 @@ export default function SettingsPage() {
       </Section>
 
       <ClinicHoursSection clinicId={clinicSlug} />
+
+      <Section title="Online booking">
+        <OnlineBookingSection
+          clinicId={clinicSlug}
+          clinicName={displayNameOf(saved, clinicName)}
+        />
+      </Section>
 
       <Section title="AI patient summary">
         <AiSummarySection clinicId={clinicSlug} />

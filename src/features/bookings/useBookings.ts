@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Appointment } from "../../lib/appointments";
+import type { Appointment, ClosedStatus } from "../../lib/appointments";
 import type { BookingFormValues } from "./bookingSchema";
 import {
+  acceptRequest,
   bookAppointment,
   closeAppointment,
   listDayHistory,
@@ -49,10 +50,19 @@ export function useCloseAppointment() {
   return useMutation({
     mutationFn: (v: {
       appointment: Appointment;
-      status: "cancelled" | "no-show";
+      status: ClosedStatus;
       by: string;
     }) => closeAppointment(v.appointment, v.status, v.by),
     // Also refresh on failure so a row cancelled elsewhere doesn't stay stale.
+    onSettled: done,
+  });
+}
+
+export function useAcceptRequest() {
+  const done = useInvalidate();
+  return useMutation({
+    mutationFn: (a: Appointment) => acceptRequest(a),
+    // Also refresh on failure so a request cancelled meanwhile goes away.
     onSettled: done,
   });
 }

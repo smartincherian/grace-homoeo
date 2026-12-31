@@ -6,7 +6,7 @@ const APPOINTMENTS = "appointments";
 /**
  * Best-effort linking: the appointment ref to update alongside a patient or
  * consultation save, or null when it is gone (cancelled meanwhile), already
- * done, or unreadable (offline). A missing appointment must never block saving
+ * done, still an unanswered request, or unreadable (offline). A missing appointment must never block saving
  * the patient/consultation.
  */
 export async function linkableAppointment(
@@ -17,7 +17,8 @@ export async function linkableAppointment(
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) return null;
-    return snap.data()?.status === "done" ? null : ref;
+    const status = snap.data()?.status;
+    return status === "done" || status === "requested" ? null : ref;
   } catch {
     return null;
   }

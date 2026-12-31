@@ -11,6 +11,7 @@ import { useClinicPath } from "../features/auth/useClinicPath";
 import { LINE, TOKENS } from "../theme/theme";
 
 const STATUS_LABEL: Record<AppointmentStatus, string> = {
+  requested: "Request",
   booked: "Booked",
   arrived: "Arrived",
   done: "Done",

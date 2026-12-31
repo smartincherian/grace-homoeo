@@ -34,6 +34,9 @@ vi.mock("../../lib/schedule", async (orig) => ({
 vi.mock("./AiSummarySection", () => ({
   default: () => null,
 }));
+vi.mock("./OnlineBookingSection", () => ({
+  default: () => null,
+}));
 vi.mock("../auth/useAuth", () => ({
   useAuth: () => ({ user: { email: "Owner@X.com" }, loading: false }),
 }));

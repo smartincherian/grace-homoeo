@@ -46,7 +46,11 @@ vi.mock("../lib/clinic", () => ({
   setActiveClinic: (...a: unknown[]) => setActiveClinic(...a),
 }));
 
+const requests = vi.hoisted(() => ({ data: [] as unknown[] }));
+vi.mock("../lib/appointments", () => ({ useRequests: () => requests }));
+
 beforeEach(() => {
+  requests.data = [];
   membership.value = { superadmin: true, clinicId: null, owner: false };
   setActiveClinic.mockClear();
   useBranding.mockReset();
@@ -321,4 +325,10 @@ test("the sidebar clinic name link is not underlined", () => {
     .map((el) => el.closest("a"))
     .find(Boolean)!;
   expect(link).toHaveStyle({ textDecoration: "none" });
+});
+
+test("the Bookings item counts online requests waiting", () => {
+  requests.data = [{}, {}];
+  renderShell(["/c1/patients"]);
+  expect(screen.getByLabelText("2 online requests waiting")).toBeInTheDocument();
 });
