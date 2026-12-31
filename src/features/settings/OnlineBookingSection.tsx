@@ -34,8 +34,7 @@ const CHOICES: { value: ConfirmMode; title: string; detail: string }[] = [
   {
     value: "approve",
     title: "Ask me first",
-    detail:
-      "You get a request. The time is held until you accept or decline.",
+    detail: "You get a request. The time is held until you accept or decline.",
   },
 ];
 

@@ -23,10 +23,7 @@ export default function RequestList({
           : `${requests.length} online requests waiting`}
       </Typography>
       {requests.map((a) => (
-        <Box
-          key={a.id}
-          sx={{ pt: 1.5, "& + &": { mt: 1.5, borderTop: LINE } }}
-        >
+        <Box key={a.id} sx={{ pt: 1.5, "& + &": { mt: 1.5, borderTop: LINE } }}>
           <Typography sx={{ fontWeight: 700, fontSize: 15 }}>
             {a.patientName}
           </Typography>

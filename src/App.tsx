@@ -26,6 +26,8 @@ import StaffFormPage from "./features/staff/StaffFormPage";
 import StaffDetailPage from "./features/staff/StaffDetailPage";
 import LeaveFormPage from "./features/staff/LeaveFormPage";
 import PayrollPage from "./features/staff/PayrollPage";
+import BookPage from "./features/publicBooking/BookPage";
+import BookingStatusPage from "./features/publicBooking/BookingStatusPage";
 import AccessPage from "./features/access/AccessPage";
 
 export default function App() {
@@ -34,6 +36,12 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/setup" element={<SetupPage />} />
+      {/* Public: patients book here without signing in. */}
+      <Route path="/book/:clinicSlug" element={<BookPage />} />
+      <Route
+        path="/book/:clinicSlug/b/:token"
+        element={<BookingStatusPage />}
+      />
       <Route
         element={
           <AuthGuard>

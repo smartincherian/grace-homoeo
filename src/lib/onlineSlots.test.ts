@@ -7,7 +7,10 @@ import { addDaysInZone, dayStartInZone } from "./zonedDates";
 const schedule: Schedule = {
   slotMinutes: 20,
   weekly: {
-    mon: [{ start: "09:30", end: "13:00" }, { start: "16:00", end: "18:10" }],
+    mon: [
+      { start: "09:30", end: "13:00" },
+      { start: "16:00", end: "18:10" },
+    ],
     tue: [],
     wed: [{ start: "00:00", end: "02:00" }],
     thu: [{ start: "22:00", end: "23:59" }],
@@ -29,7 +32,10 @@ test.each(["Asia/Kolkata", "UTC", "America/New_York"])(
     };
     const mine = Array.from({ length: 30 }, (_, i) => {
       const date = addDaysInZone(dayStartInZone(now, tz), i, tz);
-      return { date, slots: slotsForDay(date, s, tz).filter((x) => x.start > now) };
+      return {
+        date,
+        slots: slotsForDay(date, s, tz).filter((x) => x.start > now),
+      };
     }).filter((d) => d.slots.length > 0);
     expect(mine.length).toBeGreaterThan(15);
     expect(freeSlots(s, tz, now, new Set())).toEqual(mine);

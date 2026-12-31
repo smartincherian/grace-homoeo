@@ -28,7 +28,9 @@ export function useOnlineBooking(clinicId: string) {
   return useQuery({
     queryKey: ["onlineBooking", clinicId],
     queryFn: async () => {
-      const snap = await getDoc(clinicDoc("settings", "onlineBooking", clinicId));
+      const snap = await getDoc(
+        clinicDoc("settings", "onlineBooking", clinicId),
+      );
       return parseOnlineBooking(snap.exists() ? snap.data() : undefined);
     },
     enabled: !!clinicId,
