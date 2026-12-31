@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { addUser, listSeats, removeUser, setOwner, type Seat } from "./seats";
+import {
+  addUser,
+  inviteUser,
+  listSeats,
+  removeUser,
+  setOwner,
+  type Seat,
+} from "./seats";
 
 export function useSeats(clinicId: string) {
   return useQuery({
@@ -23,15 +30,28 @@ function useInvalidate(clinicId?: string) {
 export function useAddUser(clinicId: string) {
   const invalidate = useInvalidate(clinicId);
   return useMutation({
-    mutationFn: ({
-      email,
-      addedBy,
-      seats,
-    }: {
+    // Reads the seats itself: some may be held for people the owner invited.
+    mutationFn: async (v: { email: string; addedBy: string }) =>
+      addUser(clinicId, v.email, v.addedBy, await listSeats(clinicId)),
+    onSuccess: invalidate,
+  });
+}
+
+export function useInviteUser(clinicId: string) {
+  const invalidate = useInvalidate(clinicId);
+  return useMutation({
+    mutationFn: (v: {
+      clinicName: string;
       email: string;
-      addedBy: string;
+      invitedBy: string;
       seats: Seat[];
-    }) => addUser(clinicId, email, addedBy, seats),
+    }) =>
+      inviteUser(
+        { id: clinicId, name: v.clinicName },
+        v.email,
+        v.invitedBy,
+        v.seats,
+      ),
     onSuccess: invalidate,
   });
 }

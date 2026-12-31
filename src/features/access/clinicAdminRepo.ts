@@ -12,6 +12,7 @@ import {
 import { db } from "../../lib/firebase";
 import { CLINICS } from "../../lib/clinic";
 import { ALLOWED_EMAILS, normalizeEmail } from "../../lib/access";
+import { INVITES } from "../../lib/seats";
 import type { ClinicType } from "../../lib/clinicType";
 
 /**
@@ -87,6 +88,7 @@ export async function deleteClinic(
   await deleteAll(
     query(collection(db, ALLOWED_EMAILS), where("clinicId", "==", id)),
   );
+  await deleteAll(query(collection(db, INVITES), where("clinicId", "==", id)));
   for (const name of CLINIC_COLLECTIONS) {
     onStep?.(name);
     await deleteAll(collection(db, CLINICS, id, name));

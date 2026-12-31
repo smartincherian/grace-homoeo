@@ -3,8 +3,15 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function authEmail() { return request.auth.token.get('email', '').lower(); }
-    // Every account (Google or password) must have a verified email.
-    function verified() { return request.auth.token.get('email_verified', false) == true; }
+    // Every account (Google or password) must have a verified email. A password
+    // counts only when our function confirmed it was chosen from a link sent to
+    // the mailbox (functions/src/passwordAccess.ts): the owner of an address can
+    // be tricked into verifying an account whose password someone else chose.
+    function verified() {
+      return request.auth.token.get('email_verified', false) == true
+        && (request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'password'
+            || request.auth.token.get('mailbox', '') == authEmail());
+    }
     // Keep in sync with SUPERADMIN_EMAIL in src/lib/access.ts.
     function SUPER() { return 'smartin.cherian@gmail.com'; }
     function superadmin() {
@@ -69,6 +76,18 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/allowedEmails/$(e)).data.clinicId == c
         && getAfter(/databases/$(database)/documents/allowedEmails/$(e)).data.seat == s;
     }
+    function invitePath(c, s) { return /databases/$(database)/documents/invites/$(c + '_' + s); }
+    // After this write, seat s of clinic c is held for e, who has not accepted yet.
+    function seatPendingAfter(c, s, e) {
+      return seatAfterIs(c, s, e)
+        && getAfter(/databases/$(database)/documents/clinics/$(c)/seats/$(s)).data.get('pending', false) == true;
+    }
+    // The caller is accepting their invitation to seat s of clinic c.
+    function acceptingInvite(c, s) {
+      return exists(invitePath(c, s)) && get(invitePath(c, s)).data.email == authEmail()
+        && !existsAfter(invitePath(c, s))
+        && clinicActive(c) && trialOk(c);
+    }
     // The only subcollections members may use under clinics/{clinicId}.
     function memberSubs() {
       return ['patients', 'consultations', 'generals', 'lsmc', 'inventory', 'orderItems', 'expenses', 'counters'];
@@ -127,8 +146,8 @@ service cloud.firestore {
         && d.phone is string && d.phone.size() <= 20
         && d.note is string && d.note.size() <= 200
         && d.status is string
-        && (d.patientId == null || d.patientId is string)
-        && (d.consultationId == null || d.consultationId is string)
+        && (d.patientId == null || (d.patientId is string && d.patientId.size() <= 128))
+        && (d.consultationId == null || (d.consultationId is string && d.consultationId.size() <= 128))
         && (d.serialNo == null || d.serialNo is int)
         && d.createdBy is string && d.createdAt is int;
     }
@@ -150,18 +169,26 @@ service cloud.firestore {
     }
 
     // The allow list: anyone may check their own entry. A user is added or
-    // removed together with their seat doc in one batch (max 3 seats per clinic);
+    // removed together with their seat doc in one batch (max 3 seats per clinic).
+    // Owners only invite (see invites): the entry is written by the invited person.
     // entries are never updated in place, so nobody can move between clinics.
     match /allowedEmails/{email} {
       allow get: if signedIn() && verified() && email == authEmail();
       allow list: if superadmin();
-      allow create: if manager(request.resource.data.clinicId)
-        && canWrite(request.resource.data.clinicId)
+      allow create: if superadmin()
         && email != SUPER()
         && request.resource.data.keys().hasOnly(['email', 'clinicId', 'seat', 'addedAt', 'addedBy'])
         && request.resource.data.email == email
         && request.resource.data.seat in ['1', '2', '3']
         && seatAfterIs(request.resource.data.clinicId, request.resource.data.seat, email);
+      // Accepting an invitation, with the seat and the invite in the same batch.
+      allow create: if signedIn() && verified() && !superadmin()
+        && email == authEmail()
+        && request.resource.data.keys().hasOnly(['email', 'clinicId', 'seat', 'addedAt', 'addedBy'])
+        && request.resource.data.email == email
+        && acceptingInvite(request.resource.data.clinicId, request.resource.data.seat)
+        && seatAfterIs(request.resource.data.clinicId, request.resource.data.seat, email)
+        && !seatPendingAfter(request.resource.data.clinicId, request.resource.data.seat, email);
       // Self-signup: a new user's own seat-1 entry in the clinic they are creating.
       allow create: if signedIn() && verified() && !superadmin()
         && email == authEmail()
@@ -176,9 +203,39 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
         && request.resource.data.active is bool;
       allow delete: if superadmin();
+      // Removing a user the superadmin turned off would let them be added again.
       allow delete: if manager(resource.data.clinicId)
         && canWrite(resource.data.clinicId)
+        && resource.data.get('active', true) == true
         && !seatAfterIs(resource.data.clinicId, resource.data.get('seat', '0'), email);
+    }
+
+    // An owner's invitation ('<clinicId>_<seat>'). It holds a seat but gives and
+    // blocks nothing until the invited person accepts it.
+    match /invites/{inviteId} {
+      allow read: if signedIn() && verified()
+        && (superadmin() || resource.data.email == authEmail());
+      allow create: if manager(request.resource.data.clinicId)
+        && canWrite(request.resource.data.clinicId)
+        && request.resource.data.keys().hasOnly(['email', 'clinicId', 'clinicName', 'seat', 'invitedAt', 'invitedBy'])
+        && request.resource.data.keys().hasAll(['email', 'clinicId', 'clinicName', 'seat', 'invitedAt', 'invitedBy'])
+        && inviteId == request.resource.data.clinicId + '_' + request.resource.data.seat
+        && request.resource.data.email is string
+        && request.resource.data.email == request.resource.data.email.lower()
+        && request.resource.data.email != SUPER()
+        && request.resource.data.clinicName == clinicData(request.resource.data.clinicId).name
+        && request.resource.data.invitedAt is int
+        && request.resource.data.invitedBy == authEmail()
+        && seatPendingAfter(request.resource.data.clinicId, request.resource.data.seat, request.resource.data.email);
+      allow update: if false;
+      allow delete: if superadmin();
+      // Withdrawn by the owner, or declined: the seat goes with it.
+      allow delete: if (manager(resource.data.clinicId) && canWrite(resource.data.clinicId)
+            || signedIn() && verified() && resource.data.email == authEmail())
+        && !existsAfter(/databases/$(database)/documents/clinics/$(resource.data.clinicId)/seats/$(resource.data.seat));
+      // Accepted: the caller's entry is written with it.
+      allow delete: if signedIn() && verified() && resource.data.email == authEmail()
+        && entryAfterIs(authEmail(), resource.data.clinicId, resource.data.seat);
     }
 
     // Each clinic's data lives under clinics/{clinicId}; members see only their own.
@@ -234,6 +291,14 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['email'])
           && request.resource.data.email != SUPER()
           && entryAfterIs(request.resource.data.email, clinicId, seatId);
+        // A seat held for someone invited.
+        allow create: if manager(clinicId)
+          && canWrite(clinicId)
+          && seatId in ['1', '2', '3']
+          && request.resource.data.keys().hasOnly(['email', 'pending'])
+          && request.resource.data.pending == true
+          && existsAfter(invitePath(clinicId, seatId))
+          && getAfter(invitePath(clinicId, seatId)).data.email == request.resource.data.email;
         // Self-signup: the new owner's seat 1, written with the clinic doc.
         allow create: if signedIn() && verified() && !superadmin()
           && seatId == '1'
@@ -241,13 +306,26 @@ service cloud.firestore {
           && request.resource.data.email == authEmail()
           && selfSignupClinic(clinicId, authEmail())
           && entryAfterIs(authEmail(), clinicId, '1');
-        allow update: if false;
+        // The invited person accepts: the seat is theirs from now on.
+        allow update: if signedIn() && verified()
+          && resource.data.get('pending', false) == true
+          && resource.data.email == authEmail()
+          && request.resource.data.keys().hasOnly(['email'])
+          && request.resource.data.email == authEmail()
+          && acceptingInvite(clinicId, seatId)
+          && entryAfterIs(authEmail(), clinicId, seatId);
         // The superadmin may clear any seat (deleting a whole clinic).
         allow delete: if superadmin();
         allow delete: if manager(clinicId)
           && canWrite(clinicId)
           && resource.data.email != getAfter(/databases/$(database)/documents/clinics/$(clinicId)).data.get('ownerEmail', '')
+          && !existsAfter(invitePath(clinicId, seatId))
           && !entryAfterIs(resource.data.email, clinicId, seatId);
+        // The invited person declines.
+        allow delete: if signedIn() && verified()
+          && resource.data.get('pending', false) == true
+          && resource.data.email == authEmail()
+          && !existsAfter(invitePath(clinicId, seatId));
       }
 
       // Per-clinic branding: members read, the owner/superadmin write a validated doc.
@@ -347,6 +425,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /onlineBookingUsage/{id} {
+      allow read, write: if false;
+    }
+    match /authUsage/{id} {
       allow read, write: if false;
     }
 

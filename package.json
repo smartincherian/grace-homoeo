@@ -17,6 +17,8 @@
     "test:functions": "npm --prefix functions test",
     "test:rules": "firebase emulators:exec --only firestore --project demo-grace \"vitest run --config vitest.rules.config.ts\"",
     "migrate:clinics": "node scripts/migrate-to-clinics.mjs",
+    "release:indexes": "firebase deploy --only firestore:indexes",
+    "backfill:claims": "node scripts/backfill-mailbox-claims.mjs",
     "backfill:seats": "node scripts/backfill-seats.mjs"
   },
   "dependencies": {

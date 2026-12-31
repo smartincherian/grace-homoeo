@@ -227,7 +227,7 @@ test("clinic without owner shows No owner set; legacy entry shows a dash seat", 
   expect(screen.getByText("No seat (legacy)")).toBeInTheDocument();
 });
 
-test("adds a user with the clinic's current seats", () => {
+test("adds a user to the clinic", () => {
   asAdmin();
   renderAt();
   expand();
@@ -239,10 +239,6 @@ test("adds a user with the clinic's current seats", () => {
     {
       email: "new@x.com",
       addedBy: "smartin.cherian@gmail.com",
-      seats: [
-        { seat: "1", email: "own@x.com" },
-        { seat: "2", email: "two@x.com" },
-      ],
     },
     expect.anything(),
   );

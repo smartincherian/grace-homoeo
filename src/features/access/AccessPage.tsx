@@ -39,7 +39,7 @@ import {
   useSetUserActive,
 } from "./useClinics";
 import { useAddUser, useRemoveUser, useSetOwner } from "../../lib/useSeats";
-import { EMAIL_RE, SeatError, type Seat, type SeatId } from "../../lib/seats";
+import { EMAIL_RE, SeatError, type SeatId } from "../../lib/seats";
 import type { Clinic } from "../../lib/clinicQueries";
 import {
   CLINIC_TYPES,
@@ -312,6 +312,7 @@ const SEAT_MESSAGES: Record<SeatError["code"], string> = {
   invalid: "Enter a valid email address",
   unavailable: "Could not add user. It may be assigned to another clinic.",
   owner: "Make someone else owner first",
+  blocked: "Could not remove user",
 };
 
 interface SectionProps {
@@ -350,9 +351,6 @@ function ClinicRow({
   const [toRemove, setToRemove] = useState<AllowedEmail | null>(null);
 
   const users = allowed.filter((a) => a.clinicId === clinic.id);
-  const seats: Seat[] = users
-    .filter((u) => u.seat)
-    .map((u) => ({ seat: u.seat as SeatId, email: u.email }));
   const owner = clinic.ownerEmail ? normalizeEmail(clinic.ownerEmail) : "";
 
   const submit = (e: React.FormEvent) => {
@@ -368,7 +366,7 @@ function ClinicRow({
       return;
     }
     add.mutate(
-      { email: value, addedBy: adminEmail, seats },
+      { email: value, addedBy: adminEmail },
       {
         onSuccess: () => {
           setEmail("");

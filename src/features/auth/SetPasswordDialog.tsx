@@ -15,6 +15,7 @@ import {
   TextField,
 } from "@mui/material";
 import { useToast } from "../../components/useToast";
+import { confirmOwnPassword } from "../../lib/passwordLink";
 
 /** True when the account can already sign in with email + password. */
 export const hasPassword = (user: User) =>
@@ -58,6 +59,8 @@ export default function SetPasswordDialog({ open, user, onClose }: Props) {
         user,
         EmailAuthProvider.credential(user.email, password),
       );
+      // Without this the password still works after one emailed link.
+      await confirmOwnPassword().catch(() => undefined);
       showToast("Password set. You can now sign in with email too.", "success");
       onClose();
     } catch (err) {

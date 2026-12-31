@@ -12,8 +12,10 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type Firestore,
 } from "firebase/firestore";
@@ -21,6 +23,7 @@ import {
 let env: RulesTestEnvironment;
 
 const SUPER = "smartin.cherian@gmail.com";
+const TRIAL_MS = 1814400000;
 
 function addUser(db: Firestore, clinic: string, seat: string, email: string) {
   const b = writeBatch(db);
@@ -31,6 +34,82 @@ function addUser(db: Firestore, clinic: string, seat: string, email: string) {
     seat,
     addedAt: 1,
     addedBy: "x",
+  });
+  return b.commit();
+}
+
+function invite(
+  db: Firestore,
+  seat: string,
+  email: string,
+  over: Record<string, unknown> = {},
+) {
+  const b = writeBatch(db);
+  b.set(doc(db, `clinics/c1/seats/${seat}`), { email, pending: true });
+  b.set(doc(db, `invites/c1_${seat}`), {
+    email,
+    clinicId: "c1",
+    clinicName: "One",
+    seat,
+    invitedAt: 1,
+    invitedBy: "o@x.com",
+    ...over,
+  });
+  return b.commit();
+}
+
+function accept(db: Firestore, seat: string, email: string) {
+  const b = writeBatch(db);
+  b.set(doc(db, `clinics/c1/seats/${seat}`), { email });
+  b.set(doc(db, `allowedEmails/${email}`), {
+    email,
+    clinicId: "c1",
+    seat,
+    addedAt: 1,
+    addedBy: "o@x.com",
+  });
+  b.delete(doc(db, `invites/c1_${seat}`));
+  return b.commit();
+}
+
+function dropInvite(db: Firestore, seat: string) {
+  const b = writeBatch(db);
+  b.delete(doc(db, `clinics/c1/seats/${seat}`));
+  b.delete(doc(db, `invites/c1_${seat}`));
+  return b.commit();
+}
+
+function signupBatch(
+  db: Firestore,
+  slug: string,
+  email: string,
+  overrides: Record<string, unknown> = {},
+) {
+  const createdAt = (overrides.createdAt as number | undefined) ?? Date.now();
+  const b = writeBatch(db);
+  const clinic: Record<string, unknown> = {
+    name: "Sun Clinic",
+    type: "homoeo",
+    createdAt,
+    ownerEmail: email,
+    timeZone: "Asia/Kolkata",
+    trialEndsAt: createdAt + TRIAL_MS,
+    authorized: false,
+    authorizedAt: null,
+    selfSignup: true,
+    ...overrides,
+  };
+  // An `undefined` override leaves the field out.
+  for (const k of Object.keys(clinic))
+    if (clinic[k] === undefined) delete clinic[k];
+  b.set(doc(db, `clinics/${slug}`), clinic);
+  b.set(doc(db, `clinics/${slug}/seats/1`), { email });
+  b.set(doc(db, `allowedEmails/${email}`), {
+    email,
+    clinicId: slug,
+    seat: "1",
+    addedAt: createdAt,
+    addedBy: email,
   });
   return b.commit();
 }
@@ -243,8 +322,18 @@ describe("superadmin", () => {
 });
 
 describe("clinic owner (o@x.com, clinic c1)", () => {
-  it("adds a user to a free seat", async () => {
-    await assertSucceeds(addUser(dbFor("o@x.com"), "c1", "3", "n@x.com"));
+  it("cannot put someone in the clinic without asking them", async () => {
+    await assertFails(addUser(dbFor("o@x.com"), "c1", "3", "n@x.com"));
+    await assertSucceeds(addUser(dbFor(SUPER), "c1", "3", "n@x.com"));
+  });
+
+  it("cannot remove a user the superadmin turned off", async () => {
+    await updateDoc(doc(dbFor(SUPER), "allowedEmails/a@x.com"), {
+      active: false,
+    });
+    await assertFails(removeUser(dbFor("o@x.com"), "c1", "2", "a@x.com"));
+    await assertFails(deleteDoc(doc(dbFor("o@x.com"), "clinics/c1/seats/2")));
+    await assertSucceeds(removeUser(dbFor(SUPER), "c1", "2", "a@x.com"));
   });
 
   it("cannot add to a seat beyond 3", async () => {
@@ -687,19 +776,29 @@ describe("bookings", () => {
     it("the owner sets it, members read it, others don't", async () => {
       const o = doc(dbFor("o@x.com"), path);
       await assertSucceeds(setDoc(o, setting()));
-      await assertSucceeds(setDoc(o, setting({ enabled: false, confirmMode: "instant" })));
+      await assertSucceeds(
+        setDoc(o, setting({ enabled: false, confirmMode: "instant" })),
+      );
       await assertFails(setDoc(o, setting({ confirmMode: "maybe" })));
-      await assertFails(setDoc(o, { enabled: true, updatedAt: 1, updatedBy: "o@x.com" }));
+      await assertFails(
+        setDoc(o, { enabled: true, updatedAt: 1, updatedBy: "o@x.com" }),
+      );
       await assertFails(setDoc(o, setting({ extra: 1 })));
-      await assertFails(setDoc(doc(dbFor("a@x.com"), path), setting({ updatedBy: "a@x.com" })));
+      await assertFails(
+        setDoc(doc(dbFor("a@x.com"), path), setting({ updatedBy: "a@x.com" })),
+      );
       await assertSucceeds(getDoc(doc(dbFor("a@x.com"), path)));
       await assertFails(getDoc(doc(dbFor("t@x.com"), path)));
-      await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), path)));
+      await assertFails(
+        getDoc(doc(env.unauthenticatedContext().firestore(), path)),
+      );
     });
 
     it("members accept a request, but can't create one or undo accepting", async () => {
       const db = dbFor("a@x.com");
-      await assertFails(setDoc(doc(db, apptPath(start)), appt(start, { status: "requested" })));
+      await assertFails(
+        setDoc(doc(db, apptPath(start)), appt(start, { status: "requested" })),
+      );
       await seedRequest();
       const ref = doc(db, apptPath(start));
       await assertSucceeds(updateDoc(ref, { status: "booked" }));
@@ -710,7 +809,10 @@ describe("bookings", () => {
       await seedRequest();
       const db = dbFor("a@x.com");
       const b = writeBatch(db);
-      b.set(doc(db, histPath(start)), hist(start, { status: "declined", createdBy: "online" }));
+      b.set(
+        doc(db, histPath(start)),
+        hist(start, { status: "declined", createdBy: "online" }),
+      );
       b.delete(doc(db, apptPath(start)));
       await assertSucceeds(b.commit());
     });
@@ -722,7 +824,12 @@ describe("bookings", () => {
           await assertFails(getDoc(doc(db, p)));
           await assertFails(setDoc(doc(db, p), { clinicId: "c1" }));
         }
-      await assertFails(setDoc(doc(anon, apptPath(start)), appt(start, { createdBy: "online" })));
+      await assertFails(
+        setDoc(
+          doc(anon, apptPath(start)),
+          appt(start, { createdBy: "online" }),
+        ),
+      );
       await assertFails(getDocs(collection(anon, "clinics/c1/appointments")));
     });
   });
@@ -775,20 +882,26 @@ describe("inactive clinics and users", () => {
     for (const email of ["a@x.com", "o@x.com"]) {
       const db = dbFor(email);
       await assertFails(getDoc(doc(db, "clinics/c1/patients/p1")));
-      await assertFails(setDoc(doc(db, "clinics/c1/patients/p9"), { name: "N" }));
+      await assertFails(
+        setDoc(doc(db, "clinics/c1/patients/p9"), { name: "N" }),
+      );
       await assertFails(getDoc(doc(db, "clinics/c1/seats/1")));
       // ...but they can still read the clinic doc to learn why.
       await assertSucceeds(getDoc(doc(db, "clinics/c1")));
     }
     await assertSucceeds(getDoc(doc(dbFor(SUPER), "clinics/c1/patients/p1")));
     // Another clinic is unaffected.
-    await assertSucceeds(getDoc(doc(dbFor("t@x.com"), "clinics/c2/patients/p2")));
+    await assertSucceeds(
+      getDoc(doc(dbFor("t@x.com"), "clinics/c2/patients/p2")),
+    );
   });
 
   it("making the clinic active again restores access", async () => {
     await setFlag("clinics/c1", false);
     await setFlag("clinics/c1", true);
-    await assertSucceeds(getDoc(doc(dbFor("a@x.com"), "clinics/c1/patients/p1")));
+    await assertSucceeds(
+      getDoc(doc(dbFor("a@x.com"), "clinics/c1/patients/p1")),
+    );
   });
 
   it("an inactive user is blocked while the rest of the clinic works", async () => {
@@ -800,20 +913,32 @@ describe("inactive clinics and users", () => {
     await assertSucceeds(getDoc(doc(a, "clinics/c1")));
     // They can still read their own entry, so the app can explain.
     await assertSucceeds(getDoc(doc(a, "allowedEmails/a@x.com")));
-    await assertSucceeds(getDoc(doc(dbFor("o@x.com"), "clinics/c1/patients/p1")));
+    await assertSucceeds(
+      getDoc(doc(dbFor("o@x.com"), "clinics/c1/patients/p1")),
+    );
   });
 
   it("only the superadmin toggles active, and only that field", async () => {
     const s = dbFor(SUPER);
-    await assertSucceeds(updateDoc(doc(s, "allowedEmails/a@x.com"), { active: false }));
-    await assertFails(updateDoc(doc(s, "allowedEmails/a@x.com"), { active: "no" }));
-    await assertFails(updateDoc(doc(s, "allowedEmails/a@x.com"), { clinicId: "c2" }));
+    await assertSucceeds(
+      updateDoc(doc(s, "allowedEmails/a@x.com"), { active: false }),
+    );
+    await assertFails(
+      updateDoc(doc(s, "allowedEmails/a@x.com"), { active: "no" }),
+    );
+    await assertFails(
+      updateDoc(doc(s, "allowedEmails/a@x.com"), { clinicId: "c2" }),
+    );
     await assertSucceeds(updateDoc(doc(s, "clinics/c1"), { active: false }));
     await assertFails(updateDoc(doc(s, "clinics/c1"), { active: "no" }));
     const o = dbFor("o@x.com");
-    await assertFails(updateDoc(doc(o, "allowedEmails/a@x.com"), { active: false }));
+    await assertFails(
+      updateDoc(doc(o, "allowedEmails/a@x.com"), { active: false }),
+    );
     await assertFails(updateDoc(doc(o, "clinics/c1"), { active: false }));
-    await assertFails(updateDoc(doc(o, "allowedEmails/o@x.com"), { active: true }));
+    await assertFails(
+      updateDoc(doc(o, "allowedEmails/o@x.com"), { active: true }),
+    );
   });
 });
 
@@ -821,11 +946,19 @@ describe("superadmin deleting a whole clinic", () => {
   beforeEach(async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
-      await setDoc(doc(db, "clinics/c1/appointments/1"), { start: 1, createdAt: 1 });
-      await setDoc(doc(db, "clinics/c1/appointments/2"), { start: 2, createdAt: 2 });
+      await setDoc(doc(db, "clinics/c1/appointments/1"), {
+        start: 1,
+        createdAt: 1,
+      });
+      await setDoc(doc(db, "clinics/c1/appointments/2"), {
+        start: 2,
+        createdAt: 2,
+      });
       await setDoc(doc(db, "clinics/c1/appointmentHistory/1_1"), { start: 1 });
       await setDoc(doc(db, "clinics/c1/staff/s1"), { name: "S" });
-      await setDoc(doc(db, "clinics/c1/settings/branding"), { displayName: "" });
+      await setDoc(doc(db, "clinics/c1/settings/branding"), {
+        displayName: "",
+      });
     });
   });
 
@@ -848,17 +981,22 @@ describe("superadmin deleting a whole clinic", () => {
   });
 
   it("members and owners still can't delete history, appointments outright or the owner's seat", async () => {
-    await assertFails(deleteDoc(doc(dbFor("a@x.com"), "clinics/c1/appointmentHistory/1_1")));
+    await assertFails(
+      deleteDoc(doc(dbFor("a@x.com"), "clinics/c1/appointmentHistory/1_1")),
+    );
     // No history doc 2_2, so a member can't just delete appointment 2.
-    await assertFails(deleteDoc(doc(dbFor("a@x.com"), "clinics/c1/appointments/2")));
+    await assertFails(
+      deleteDoc(doc(dbFor("a@x.com"), "clinics/c1/appointments/2")),
+    );
     await assertFails(deleteDoc(doc(dbFor("o@x.com"), "clinics/c1/seats/1")));
     await assertFails(deleteDoc(doc(dbFor("o@x.com"), "clinics/c1")));
-    await assertFails(deleteDoc(doc(dbFor("t@x.com"), "allowedEmails/a@x.com")));
+    await assertFails(
+      deleteDoc(doc(dbFor("t@x.com"), "allowedEmails/a@x.com")),
+    );
   });
 });
 
 describe("trial & self-signup", () => {
-  const TRIAL_MS = 1814400000;
   const contact = {
     doctorName: "Dr A",
     qualifications: "BHMS",
@@ -895,15 +1033,27 @@ describe("trial & self-signup", () => {
           });
         }
       };
-      await seed("legacy", { name: "L", ownerEmail: "l@x.com" }, [["1", "l@x.com"]]);
+      await seed("legacy", { name: "L", ownerEmail: "l@x.com" }, [
+        ["1", "l@x.com"],
+      ]);
       await seed(
         "live",
-        { name: "V", ownerEmail: "v@x.com", trialEndsAt: Date.now() + 86400000, authorized: false },
+        {
+          name: "V",
+          ownerEmail: "v@x.com",
+          trialEndsAt: Date.now() + 86400000,
+          authorized: false,
+        },
         [["1", "v@x.com"]],
       );
       await seed(
         "expired",
-        { name: "E", ownerEmail: "e@x.com", trialEndsAt: Date.now() - 1, authorized: false },
+        {
+          name: "E",
+          ownerEmail: "e@x.com",
+          trialEndsAt: Date.now() - 1,
+          authorized: false,
+        },
         [
           ["1", "e@x.com"],
           ["2", "m@x.com"],
@@ -918,45 +1068,12 @@ describe("trial & self-signup", () => {
     });
   });
 
-  function signupBatch(
-    db: Firestore,
-    slug: string,
-    email: string,
-    overrides: Record<string, unknown> = {},
-  ) {
-    const createdAt = (overrides.createdAt as number | undefined) ?? Date.now();
-    const b = writeBatch(db);
-    const clinic: Record<string, unknown> = {
-      name: "Sun Clinic",
-      type: "homoeo",
-      createdAt,
-      ownerEmail: email,
-      timeZone: "Asia/Kolkata",
-      trialEndsAt: createdAt + TRIAL_MS,
-      authorized: false,
-      authorizedAt: null,
-      selfSignup: true,
-      ...overrides,
-    };
-    // An `undefined` override leaves the field out.
-    for (const k of Object.keys(clinic))
-      if (clinic[k] === undefined) delete clinic[k];
-    b.set(doc(db, `clinics/${slug}`), clinic);
-    b.set(doc(db, `clinics/${slug}/seats/1`), { email });
-    b.set(doc(db, `allowedEmails/${email}`), {
-      email,
-      clinicId: slug,
-      seat: "1",
-      addedAt: createdAt,
-      addedBy: email,
-    });
-    return b.commit();
-  }
-
   it("an expired clinic is read-only for its users", async () => {
     const m = dbFor("m@x.com");
     await assertSucceeds(getDoc(doc(m, "clinics/expired/patients/p1")));
-    await assertFails(setDoc(doc(m, "clinics/expired/patients/p2"), { name: "N" }));
+    await assertFails(
+      setDoc(doc(m, "clinics/expired/patients/p2"), { name: "N" }),
+    );
     const e = dbFor("e@x.com");
     await assertFails(
       setDoc(doc(e, "clinics/expired/settings/branding"), branding("e@x.com")),
@@ -978,7 +1095,9 @@ describe("trial & self-signup", () => {
         consultationId: null,
       }),
     );
-    await assertFails(setDoc(doc(e, "clinics/expired/staff/s1"), { name: "S" }));
+    await assertFails(
+      setDoc(doc(e, "clinics/expired/staff/s1"), { name: "S" }),
+    );
     await assertFails(addUser(e, "expired", "3", "n@x.com"));
   });
 
@@ -995,17 +1114,23 @@ describe("trial & self-signup", () => {
       ["paid", "p@x.com"],
     ]) {
       await assertSucceeds(
-        setDoc(doc(dbFor(email), `clinics/${clinic}/patients/p2`), { name: "N" }),
+        setDoc(doc(dbFor(email), `clinics/${clinic}/patients/p2`), {
+          name: "N",
+        }),
       );
     }
   });
 
   it("self-signup needs a known clinic type", async () => {
     await assertSucceeds(
-      signupBatch(dbFor("g1@x.com"), "gen-one", "g1@x.com", { type: "general" }),
+      signupBatch(dbFor("g1@x.com"), "gen-one", "g1@x.com", {
+        type: "general",
+      }),
     );
     await assertFails(
-      signupBatch(dbFor("g2@x.com"), "gen-two", "g2@x.com", { type: undefined }),
+      signupBatch(dbFor("g2@x.com"), "gen-two", "g2@x.com", {
+        type: undefined,
+      }),
     );
     await assertFails(
       signupBatch(dbFor("g3@x.com"), "gen-three", "g3@x.com", { type: "x" }),
@@ -1034,7 +1159,9 @@ describe("trial & self-signup", () => {
 
   it("rejects bad self-signups", async () => {
     const db = dbFor("new@x.com");
-    await assertFails(signupBatch(db, "sun-clinic", "new@x.com", { authorized: true }));
+    await assertFails(
+      signupBatch(db, "sun-clinic", "new@x.com", { authorized: true }),
+    );
     const createdAt = Date.now();
     await assertFails(
       signupBatch(db, "sun-clinic", "new@x.com", {
@@ -1057,7 +1184,9 @@ describe("trial & self-signup", () => {
       ),
     );
     await assertFails(
-      signupBatch(db, "sun-clinic", "new@x.com", { createdAt: Date.now() - 700000 }),
+      signupBatch(db, "sun-clinic", "new@x.com", {
+        createdAt: Date.now() - 700000,
+      }),
     );
   });
 
@@ -1069,13 +1198,20 @@ describe("trial & self-signup", () => {
 
   it("the superadmin cannot write a non-int trialEndsAt", async () => {
     const sa = dbFor(SUPER);
-    await assertFails(updateDoc(doc(sa, "clinics/live"), { trialEndsAt: null }));
-    await assertSucceeds(updateDoc(doc(sa, "clinics/live"), { trialEndsAt: 5 }));
+    await assertFails(
+      updateDoc(doc(sa, "clinics/live"), { trialEndsAt: null }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(sa, "clinics/live"), { trialEndsAt: 5 }),
+    );
   });
 
   it("only the superadmin authorizes a clinic", async () => {
     await assertSucceeds(
-      updateDoc(doc(dbFor(SUPER), "clinics/expired"), { authorized: true, authorizedAt: 1 }),
+      updateDoc(doc(dbFor(SUPER), "clinics/expired"), {
+        authorized: true,
+        authorizedAt: 1,
+      }),
     );
     await assertFails(
       updateDoc(doc(dbFor("e@x.com"), "clinics/expired"), {
@@ -1098,9 +1234,13 @@ describe("trial & self-signup", () => {
       addedBy: "new@x.com",
     });
     await assertFails(b.commit());
-    await assertFails(setDoc(doc(db, "clinics/live/seats/1"), { email: "new@x.com" }));
+    await assertFails(
+      setDoc(doc(db, "clinics/live/seats/1"), { email: "new@x.com" }),
+    );
     // seat alone for a clinic that does not exist
-    await assertFails(setDoc(doc(db, "clinics/ghost/seats/1"), { email: "new@x.com" }));
+    await assertFails(
+      setDoc(doc(db, "clinics/ghost/seats/1"), { email: "new@x.com" }),
+    );
   });
 });
 
@@ -1140,42 +1280,182 @@ describe("ai summary", () => {
   );
 
   it("a member reads settings/ai; nobody writes it", async () => {
-    await assertSucceeds(getDoc(doc(dbFor("a@x.com"), "clinics/c1/settings/ai")));
-    await assertFails(
-      setDoc(doc(dbFor("a@x.com"), "clinics/c1/settings/ai"), { configured: false }),
+    await assertSucceeds(
+      getDoc(doc(dbFor("a@x.com"), "clinics/c1/settings/ai")),
     );
     await assertFails(
-      setDoc(doc(dbFor("o@x.com"), "clinics/c1/settings/ai"), { configured: false }),
+      setDoc(doc(dbFor("a@x.com"), "clinics/c1/settings/ai"), {
+        configured: false,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(dbFor("o@x.com"), "clinics/c1/settings/ai"), {
+        configured: false,
+      }),
     );
   });
 
   it("a member reads, cannot create/update, and can delete a summary", async () => {
     const a = dbFor("a@x.com");
     await assertSucceeds(getDoc(doc(a, "clinics/c1/patientSummaries/p1")));
-    await assertFails(setDoc(doc(a, "clinics/c1/patientSummaries/p9"), { text: "n" }));
-    await assertFails(updateDoc(doc(a, "clinics/c1/patientSummaries/p1"), { text: "n" }));
+    await assertFails(
+      setDoc(doc(a, "clinics/c1/patientSummaries/p9"), { text: "n" }),
+    );
+    await assertFails(
+      updateDoc(doc(a, "clinics/c1/patientSummaries/p1"), { text: "n" }),
+    );
     await assertSucceeds(deleteDoc(doc(a, "clinics/c1/patientSummaries/p1")));
   });
 
   it("the superadmin can delete settings/ai but cannot set it; the owner cannot delete it", async () => {
-    await assertFails(setDoc(doc(dbFor(SUPER), "clinics/c1/settings/ai"), { configured: false }));
-    await assertFails(deleteDoc(doc(dbFor("o@x.com"), "clinics/c1/settings/ai")));
-    await assertSucceeds(deleteDoc(doc(dbFor(SUPER), "clinics/c1/settings/ai")));
+    await assertFails(
+      setDoc(doc(dbFor(SUPER), "clinics/c1/settings/ai"), {
+        configured: false,
+      }),
+    );
+    await assertFails(
+      deleteDoc(doc(dbFor("o@x.com"), "clinics/c1/settings/ai")),
+    );
+    await assertSucceeds(
+      deleteDoc(doc(dbFor(SUPER), "clinics/c1/settings/ai")),
+    );
   });
 
   it("another clinic's member cannot list summaries", async () => {
-    await assertFails(getDocs(collection(dbFor("t@x.com"), "clinics/c1/patientSummaries")));
+    await assertFails(
+      getDocs(collection(dbFor("t@x.com"), "clinics/c1/patientSummaries")),
+    );
   });
 
   it("another clinic's member cannot read a summary", async () => {
-    await assertFails(getDoc(doc(dbFor("t@x.com"), "clinics/c1/patientSummaries/p1")));
+    await assertFails(
+      getDoc(doc(dbFor("t@x.com"), "clinics/c1/patientSummaries/p1")),
+    );
   });
 
   it("the superadmin can delete a summary", async () => {
-    await assertSucceeds(deleteDoc(doc(dbFor(SUPER), "clinics/c1/patientSummaries/p1")));
+    await assertSucceeds(
+      deleteDoc(doc(dbFor(SUPER), "clinics/c1/patientSummaries/p1")),
+    );
   });
 
   it("an expired-trial member cannot delete a summary", async () => {
-    await assertFails(deleteDoc(doc(dbFor("e@x.com"), "clinics/ex/patientSummaries/p1")));
+    await assertFails(
+      deleteDoc(doc(dbFor("e@x.com"), "clinics/ex/patientSummaries/p1")),
+    );
+  });
+});
+
+describe("invitations", () => {
+  const owner = () => dbFor("o@x.com");
+  const guest = () => dbFor("n@x.com");
+
+  it("give nothing until accepted, then full membership", async () => {
+    await assertSucceeds(invite(owner(), "3", "n@x.com"));
+    await assertFails(getDoc(doc(guest(), "clinics/c1/patients/p1")));
+    await assertSucceeds(
+      getDocs(
+        query(collection(guest(), "invites"), where("email", "==", "n@x.com")),
+      ),
+    );
+    await assertSucceeds(accept(guest(), "3", "n@x.com"));
+    await assertSucceeds(getDoc(doc(guest(), "clinics/c1/patients/p1")));
+    await assertSucceeds(removeUser(owner(), "c1", "3", "n@x.com"));
+  });
+
+  it("do not stop the person from starting their own clinic", async () => {
+    await invite(owner(), "3", "n@x.com");
+    await assertSucceeds(signupBatch(guest(), "own-clinic", "n@x.com"));
+    await assertFails(accept(guest(), "3", "n@x.com"));
+  });
+
+  it("can be declined or withdrawn, which frees the seat", async () => {
+    await invite(owner(), "3", "n@x.com");
+    await assertSucceeds(dropInvite(guest(), "3"));
+    await assertSucceeds(invite(owner(), "3", "m@x.com"));
+    await assertSucceeds(dropInvite(owner(), "3"));
+  });
+
+  it("are only for the invited person", async () => {
+    await invite(owner(), "3", "n@x.com");
+    const other = dbFor("z@x.com");
+    await assertFails(getDoc(doc(other, "invites/c1_3")));
+    await assertFails(getDocs(collection(other, "invites")));
+    await assertFails(accept(other, "3", "z@x.com"));
+    await assertFails(accept(other, "3", "n@x.com"));
+    await assertFails(dropInvite(other, "3"));
+    await assertFails(
+      accept(dbFor("n@x.com", { email_verified: false }), "3", "n@x.com"),
+    );
+  });
+
+  it("cannot be accepted without an invite, twice, for another seat, or in part", async () => {
+    await assertFails(accept(guest(), "3", "n@x.com"));
+    await invite(owner(), "3", "n@x.com");
+    await assertFails(accept(guest(), "2", "n@x.com"));
+    await assertFails(
+      setDoc(doc(guest(), "clinics/c1/seats/3"), { email: "n@x.com" }),
+    );
+    await assertFails(deleteDoc(doc(guest(), "invites/c1_3")));
+    await assertFails(deleteDoc(doc(owner(), "clinics/c1/seats/3")));
+    await assertFails(
+      setDoc(doc(guest(), "allowedEmails/n@x.com"), {
+        email: "n@x.com",
+        clinicId: "c1",
+        seat: "3",
+        addedAt: 1,
+        addedBy: "o@x.com",
+      }),
+    );
+  });
+
+  it("only the owner sends them, truthfully, for a free seat of their clinic", async () => {
+    await assertFails(invite(dbFor("a@x.com"), "3", "n@x.com"));
+    await assertFails(invite(dbFor("t@x.com"), "3", "n@x.com"));
+    await assertFails(invite(owner(), "2", "n@x.com"));
+    await assertFails(invite(owner(), "4", "n@x.com"));
+    await assertFails(invite(owner(), "3", SUPER));
+    for (const over of [
+      { clinicName: "Government Hospital" },
+      { invitedBy: "x@y.com" },
+      { clinicId: "c2" },
+      { email: "other@x.com" },
+      { extra: 1 },
+    ])
+      await assertFails(invite(owner(), "3", "n@x.com", over));
+    await assertFails(
+      setDoc(doc(owner(), "clinics/c1/seats/3"), {
+        email: "n@x.com",
+        pending: true,
+      }),
+    );
+  });
+
+  it("cannot be accepted while the clinic is off", async () => {
+    await invite(owner(), "3", "n@x.com");
+    await updateDoc(doc(dbFor(SUPER), "clinics/c1"), { active: false });
+    await assertFails(accept(guest(), "3", "n@x.com"));
+  });
+});
+
+describe("password sign-ins", () => {
+  const pw = (email: string, mailbox?: string) =>
+    dbFor(email, {
+      firebase: { sign_in_provider: "password" },
+      ...(mailbox ? { mailbox } : {}),
+    });
+
+  it("count only when confirmed for this very email", async () => {
+    const path = "clinics/c1/patients/p1";
+    await assertFails(getDoc(doc(pw("a@x.com"), path)));
+    await assertFails(getDoc(doc(pw("a@x.com", "evil@x.com"), path)));
+    await assertSucceeds(getDoc(doc(pw("a@x.com", "a@x.com"), path)));
+    await assertFails(getDocs(collection(pw(SUPER), "clinics")));
+    await assertSucceeds(getDocs(collection(pw(SUPER, SUPER), "clinics")));
+    await assertFails(signupBatch(pw("new@x.com"), "sun-clinic", "new@x.com"));
+  });
+
+  it("nobody reads the sign-in counters", async () => {
+    await assertFails(getDoc(doc(dbFor(SUPER), "authUsage/x")));
   });
 });

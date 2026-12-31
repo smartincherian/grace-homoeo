@@ -22,6 +22,7 @@ import ProductMark from "../../components/ProductMark";
 import BottomDock from "../../components/BottomDock";
 import { CARD_SX, TOKENS } from "../../theme/theme";
 import { CLINIC_TYPES, type ClinicType } from "../../lib/clinicType";
+import InviteList from "./InviteList";
 import { createOwnClinic, isSlugTaken } from "./signupRepo";
 
 export default function SetupPage() {
@@ -70,6 +71,8 @@ export default function SetupPage() {
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
   if (!user.emailVerified) return <Navigate to="/verify-email" replace />;
+  if (access.data === "unconfirmed")
+    return <Navigate to="/verify-email" replace />;
   // Not while submitting: the success path sets access, then goes to settings.
   if (!busy && typeof access.data === "object" && access.data !== null)
     return <Navigate to={homePath(access.data)} replace />;
@@ -137,6 +140,13 @@ export default function SetupPage() {
     }
   };
 
+  // The redirect above takes a new member home.
+  const joined = async () => {
+    const fresh = await getAccess(user);
+    queryClient.setQueryData(["access", user.uid], fresh);
+    await ensureUserDoc(user);
+  };
+
   const signOutNow = async () => {
     await signOut(auth);
     navigate("/login", { replace: true });
@@ -165,6 +175,9 @@ export default function SetupPage() {
               Grace Medica
             </Typography>
           </Box>
+          {access.data === "signup" && (
+            <InviteList email={email} onJoined={joined} />
+          )}
           <Typography variant="h1" sx={{ fontSize: 22, mb: 2 }}>
             Register your clinic for free
           </Typography>

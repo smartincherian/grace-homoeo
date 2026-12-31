@@ -29,8 +29,27 @@ export type Membership = {
 const isDenied = (err: unknown) =>
   err instanceof FirebaseError && err.code === "permission-denied";
 
-/** A membership, "signup" (verified user with no allow-list entry), or null (no access). */
-export type Access = Membership | "signup" | null;
+/**
+ * A membership, "signup" (verified user with no allow-list entry), "unconfirmed"
+ * (a password that wasn't chosen from a link to the mailbox), or null (no access).
+ */
+export type Access = Membership | "signup" | "unconfirmed" | null;
+
+/**
+ * False for a password sign-in our function hasn't confirmed (rules `verified`,
+ * functions/src/passwordAccess.ts). Re-reads the token once: the saved one may
+ * be older than the confirmation.
+ */
+export async function passwordConfirmed(user: User): Promise<boolean> {
+  const ok = async (refresh: boolean) => {
+    const t = await user.getIdTokenResult(refresh);
+    return (
+      t.signInProvider !== "password" ||
+      t.claims.mailbox === normalizeEmail(user.email ?? "")
+    );
+  };
+  return (await ok(false)) || (await ok(true));
+}
 
 /**
  * Resolves what the signed-in user may access: superadmin, a member of one clinic
@@ -41,6 +60,7 @@ export type Access = Membership | "signup" | null;
  */
 export async function getAccess(user: User): Promise<Access> {
   if (!user.email) return null;
+  if (!(await passwordConfirmed(user))) return "unconfirmed";
   if (isSuperadmin(user.email))
     return { superadmin: true, clinicId: null, owner: false };
   try {
@@ -75,10 +95,10 @@ export async function getAccess(user: User): Promise<Access> {
   }
 }
 
-/** Membership only: "signup" and no access both read as null. */
+/** Membership only: everything else reads as null. */
 export async function getMembership(user: User): Promise<Membership | null> {
   const access = await getAccess(user);
-  return access === "signup" ? null : access;
+  return typeof access === "string" ? null : access;
 }
 
 export function homePath(m: Membership): string {

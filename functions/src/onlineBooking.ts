@@ -2,12 +2,21 @@ import { HttpsError, type FunctionsErrorCode } from "firebase-functions/v2/https
 import type { Deps } from "./deps.js";
 import { SLUG } from "./access.js";
 import { freeSlots } from "./slots.js";
+import { ipKey } from "./ipLimit.js";
 
 /** createdBy / closedBy of anything a patient does through the public link. */
 export const ONLINE = "online";
 export const PHONE_LIMIT = 2;
 export const HOUR_LIMIT = 30;
 export const DAY_LIMIT = 100;
+/** Per clinic from one address: several patients can share one (mobile networks, a clinic's Wi-Fi). */
+export const IP_HOUR_LIMIT = 10;
+export const IP_DAY_LIMIT = 20;
+const DAYS_SHOWN = 30;
+/** More than a clinic open all day in 5-minute slots can fill in the days shown. */
+const MAX_TAKEN = 4000;
+/** The longest slot the rules allow: an appointment still running started within this. */
+const LONGEST_SLOT_MS = 120 * 60_000;
 const TOKEN = /^[A-Za-z0-9_-]{20,64}$/;
 /** Must match the `action` in src/features/publicBooking/Turnstile.tsx. */
 const CAPTCHA_ACTION = "booking";
@@ -104,7 +113,7 @@ export async function getBookingPage(deps: Deps, data: Data): Promise<BookingPag
   const now = deps.now();
   const [branding, upcoming] = await Promise.all([
     deps.store.get(`${c.base}/settings/branding`),
-    deps.store.queryFrom(`${c.base}/appointments`, "start", now),
+    deps.store.queryRange(`${c.base}/appointments`, "start", now, now + (DAYS_SHOWN + 1) * 86_400_000, MAX_TAKEN),
   ]);
   const pub = publicClinic(c.clinic, branding);
   const taken = new Set(upcoming.map((a) => Number(a.start)));
@@ -112,7 +121,7 @@ export async function getBookingPage(deps: Deps, data: Data): Promise<BookingPag
     open: true,
     ...pub,
     confirmMode: c.mode,
-    days: freeSlots(c.schedule, pub.timeZone, now, taken).map((d) => ({
+    days: freeSlots(c.schedule, pub.timeZone, now, taken, DAYS_SHOWN).map((d) => ({
       date: d.date,
       slots: d.slots.map((s) => s.start),
     })),
@@ -143,7 +152,7 @@ async function checkCaptcha(deps: Deps, token: string): Promise<void> {
   }
 }
 
-export async function bookOnline(deps: Deps, data: Data): Promise<{ token: string; status: "booked" | "requested" }> {
+export async function bookOnline(deps: Deps, ip: string, data: Data): Promise<{ token: string; status: "booked" | "requested" }> {
   const bad = (m: string) => new HttpsError("invalid-argument", m);
   const name = str(field(data, "name")).trim();
   const note = str(field(data, "note")).trim();
@@ -161,7 +170,7 @@ export async function bookOnline(deps: Deps, data: Data): Promise<{ token: strin
   if (!c) throw refuse("failed-precondition", "This clinic isn't taking online bookings right now.", "closed");
   const now = deps.now();
   const tz = str(c.clinic.timeZone) || "Asia/Kolkata";
-  const day = freeSlots(c.schedule, tz, now, new Set()).find((d) => d.slots.some((s) => s.start === start));
+  const day = freeSlots(c.schedule, tz, now, new Set(), DAYS_SHOWN).find((d) => d.slots.some((s) => s.start === start));
   const slot = day?.slots.find((s) => s.start === start);
   if (!day || !slot) throw refuse("failed-precondition", "That time is no longer available. Choose another.", "slot-gone");
 
@@ -172,22 +181,28 @@ export async function bookOnline(deps: Deps, data: Data): Promise<{ token: strin
   await deps.store.transaction(async (tx) => {
     // All reads before writes; the phone query is in here so parallel tries can't slip past the limit.
     const existing = await tx.get(apptPath);
-    const mine = await tx.query(`${c.base}/appointments`, "phone", phone);
     const usage = (await tx.get(usagePath)) ?? {};
     if (existing) throw refuse("already-exists", "Someone just took that time. Choose another.", "slot-taken");
+    const hourKey = Math.floor(now / 3_600_000);
+    const dayKey = Math.floor(now / 86_400_000);
+    const hourCount = usage.hourKey === hourKey ? Number(usage.hourCount ?? 0) : 0;
+    const dayCount = usage.dayKey === dayKey ? Number(usage.dayCount ?? 0) : 0;
+    // Today's callers only, so at most DAY_LIMIT entries.
+    const byIp = usage.dayKey === dayKey ? sub(usage.byIp) : {};
+    const from = ipKey(ip, deps.captchaSecret());
+    const caller = sub(byIp[from]);
+    const ipHour = caller.hourKey === hourKey ? Number(caller.hour ?? 0) : 0;
+    const ipDay = Number(caller.day ?? 0);
+    if (hourCount >= HOUR_LIMIT || dayCount >= DAY_LIMIT || ipHour >= IP_HOUR_LIMIT || ipDay >= IP_DAY_LIMIT) {
+      throw refuse("resource-exhausted", "Online booking is very busy. Please call the clinic.", "busy");
+    }
+    const mine = await tx.phoneAppointments(`${c.base}/appointments`, phone, now - LONGEST_SLOT_MS, 50);
     if (mine.filter((a) => Number(a.end) > now && a.status !== "done").length >= PHONE_LIMIT) {
       throw refuse(
         "resource-exhausted",
         `This phone number already has ${PHONE_LIMIT} upcoming bookings. Please call the clinic.`,
         "phone-limit",
       );
-    }
-    const hourKey = Math.floor(now / 3_600_000);
-    const dayKey = Math.floor(now / 86_400_000);
-    const hourCount = usage.hourKey === hourKey ? Number(usage.hourCount ?? 0) : 0;
-    const dayCount = usage.dayKey === dayKey ? Number(usage.dayCount ?? 0) : 0;
-    if (hourCount >= HOUR_LIMIT || dayCount >= DAY_LIMIT) {
-      throw refuse("resource-exhausted", "Online booking is very busy. Please call the clinic.", "busy");
     }
     await tx.set(apptPath, {
       date: day.date,
@@ -204,7 +219,13 @@ export async function bookOnline(deps: Deps, data: Data): Promise<{ token: strin
       consultationId: null,
     });
     await tx.set(`onlineBookings/${token}`, { clinicId: c.id, start: slot.start, createdAt: now });
-    await tx.set(usagePath, { hourKey, hourCount: hourCount + 1, dayKey, dayCount: dayCount + 1 });
+    await tx.set(usagePath, {
+      hourKey,
+      hourCount: hourCount + 1,
+      dayKey,
+      dayCount: dayCount + 1,
+      byIp: { ...byIp, [from]: { hourKey, hour: ipHour + 1, day: ipDay + 1 } },
+    });
   });
   return { token, status };
 }

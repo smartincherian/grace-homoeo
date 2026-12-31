@@ -95,6 +95,7 @@ describe("clinicAdminRepo", () => {
     // Each query returns its pages in turn, then empty (as deletes take effect).
     const pages: Record<string, string[][]> = {
       allowedEmails: [["allowedEmails/o@x.com"]],
+      invites: [["invites/c1_2"]],
       "clinics/c1/patients": [
         ["clinics/c1/patients/p1", "clinics/c1/patients/p2"],
         ["clinics/c1/patients/p3"],
@@ -109,6 +110,7 @@ describe("clinicAdminRepo", () => {
     const deleted = batchDelete.mock.calls.map((c) => c[0].path);
     expect(deleted[0]).toBe("allowedEmails/o@x.com");
     expect(deleted).toContain("clinics/c1/patients/p3");
+    expect(deleted).toContain("invites/c1_2");
     expect(deleted[deleted.length - 1]).toBe("clinics/c1");
     expect(where).toHaveBeenCalledWith("clinicId", "==", "c1");
     expect(limit).toHaveBeenCalledWith(400);

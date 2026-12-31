@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  bookOnline,
+  bookOnline as bookFrom,
   cancelOnlineBooking,
   getBookingPage,
   getOnlineBooking,
@@ -8,6 +8,11 @@ import {
 } from "./onlineBooking.js";
 import { cleanupClinic } from "./handlers.js";
 import type { Deps, Store } from "./deps.js";
+import { clientIp, ipKey } from "./ipLimit.js";
+
+/** Each call from its own address unless a test says otherwise. */
+let caller = 0;
+const bookOnline = (deps: Deps, data: Parameters<typeof bookFrom>[2]) => bookFrom(deps, `10.0.0.${++caller}`, data);
 
 type Docs = Record<string, Record<string, unknown>>;
 // Monday 2026-11-02 08:00 Kolkata.
@@ -42,21 +47,35 @@ function make(docs: Docs = base(), opts: { captcha?: boolean; secret?: string; v
       .filter(([p]) => p.startsWith(col + "/") && !p.slice(col.length + 1).includes("/"))
       .map(([, d]) => d);
   const query: Store["query"] = async (c, f, v) => rows(c).filter((d) => d[f] === v);
+  const ranges: { from: number; to: number; max: number }[] = [];
+  const phoneReads: { from: number; max: number }[] = [];
   const store: Store = {
     get: async (p) => m.get(p) ?? null,
     set: async (p, d) => void m.set(p, d),
     delete: async (p) => void m.delete(p),
     query,
-    queryFrom: async (c, f, min) => rows(c).filter((d) => Number(d[f]) >= min),
+    queryRange: async (c, f, from, to, max) => {
+      ranges.push({ from, to, max });
+      return rows(c).filter((d) => Number(d[f]) >= from && Number(d[f]) < to).slice(0, max);
+    },
     deleteWhere: async (c, f, v) => {
       for (const [p, d] of [...m.entries()]) if (p.startsWith(c + "/") && d[f] === v) m.delete(p);
     },
     transaction: async (fn) =>
-      fn({ get: store.get, set: store.set, delete: store.delete, query }),
+      fn({
+        get: store.get,
+        set: store.set,
+        delete: store.delete,
+        phoneAppointments: async (c, phone, from, max) => {
+          phoneReads.push({ from, max });
+          return rows(c).filter((d) => d.phone === phone && Number(d.start) >= from).slice(0, max);
+        },
+      }),
   };
   const calls: { url: string; body: string }[] = [];
   const deps: Deps = {
     store,
+    users: {} as Deps["users"],
     kms: { encrypt: async (p) => p, decrypt: async (c) => c },
     fetch: (async (url: string, init?: RequestInit) => {
       calls.push({ url, body: String(init?.body) });
@@ -70,7 +89,7 @@ function make(docs: Docs = base(), opts: { captcha?: boolean; secret?: string; v
     captchaSecret: () => opts.secret ?? "s3cret",
     captchaHosts: () => (opts.hosts === undefined ? ["gracemedica.web.app"] : opts.hosts),
   };
-  return { deps, m, clock, calls };
+  return { deps, m, clock, calls, ranges, phoneReads };
 }
 const req = (over: Record<string, unknown> = {}) => ({
   clinicId: "c1",
@@ -201,6 +220,49 @@ describe("bookOnline", () => {
     expect((await fail(bookOnline(at(30, 30), req()))).reason).toBe("busy");
     expect((await fail(bookOnline(at(0, 100), req()))).reason).toBe("busy");
     expect((await bookOnline(at(29, 99), req())).status).toBe("booked");
+  });
+});
+
+describe("one caller can't take over", () => {
+  const hour = Math.floor(NOW / 3_600_000);
+  const day = Math.floor(NOW / 86_400_000);
+  const used = (byIp: object) =>
+    make({ ...base(), "onlineBookingUsage/c1": { hourKey: hour, hourCount: 5, dayKey: day, dayCount: 5, byIp } });
+  const me = ipKey("1.2.3.4", "s3cret");
+
+  it("caps one address per hour and per day, and nobody else", async () => {
+    for (const mine of [{ hourKey: hour, hour: 10, day: 10 }, { hourKey: hour - 1, hour: 9, day: 20 }]) {
+      const { deps } = used({ [me]: mine });
+      expect((await fail(bookFrom(deps, "1.2.3.4", req()))).reason).toBe("busy");
+      expect((await bookFrom(deps, "1.2.3.5", req())).status).toBe("booked");
+    }
+    const { deps, m } = used({ [me]: { hourKey: hour - 1, hour: 10, day: 12 } });
+    await bookFrom(deps, "1.2.3.4", req());
+    expect(m.get("onlineBookingUsage/c1")!.byIp).toEqual({ [me]: { hourKey: hour, hour: 1, day: 13 } });
+    expect(JSON.stringify([...m])).not.toContain("1.2.3.4");
+  });
+
+  it("bounds what it reads", async () => {
+    const { deps, ranges, phoneReads } = make();
+    await getBookingPage(deps, { clinicId: "c1" });
+    expect(ranges).toEqual([{ from: NOW, to: NOW + 31 * 86_400_000, max: 4000 }]);
+    await bookOnline(deps, req());
+    expect(phoneReads).toEqual([{ from: NOW - 2 * 3_600_000, max: 50 }]);
+  });
+
+  it("doesn't look the phone up for a taken slot or a used-up quota", async () => {
+    const taken = make({ ...base(), [`clinics/c1/appointments/${AT_930}`]: { start: AT_930, end: AT_945 } });
+    expect((await fail(bookOnline(taken.deps, req()))).reason).toBe("slot-taken");
+    const busy = make({ ...base(), "onlineBookingUsage/c1": { hourKey: hour, hourCount: 30, dayKey: day, dayCount: 30 } });
+    expect((await fail(bookOnline(busy.deps, req()))).reason).toBe("busy");
+    expect([...taken.phoneReads, ...busy.phoneReads]).toEqual([]);
+  });
+
+  it("reads the address Google added, not one the caller made up", () => {
+    expect(clientIp({ headers: { "x-forwarded-for": "6.6.6.6, 1.2.3.4" } })).toBe("1.2.3.4");
+    expect(clientIp({ headers: {}, socket: { remoteAddress: "::1" } })).toBe("::1");
+    expect(ipKey("2001:db8:0:1::5", "k")).toBe(ipKey("2001:0db8:0:1:aaaa:bbbb:cccc:dddd", "k"));
+    expect(ipKey("2001:db8:0:1::5", "k")).not.toBe(ipKey("2001:db8:0:2::5", "k"));
   });
 });
 

@@ -147,3 +147,25 @@ describe("systemInstruction", () => {
     expect(systemInstruction("homoeo")).toContain("peculiar");
   });
 });
+
+describe("oversized records", () => {
+  const visit = (complaint: string, i = 0) => ({ date: i, complaint });
+  const build = (name: string, consultations: ReturnType<typeof visit>[]) =>
+    buildCaseRecord({ type: "general", patient: { name, dob: null, gender: "" }, consultations, generals: null, lsmc: [], now: 0 });
+
+  it("stays fast with a huge name and huge notes", () => {
+    const name = Array.from({ length: 20_000 }, (_, i) => `name${i}`).join(" ");
+    const text = "word ".repeat(180_000);
+    const t = performance.now();
+    const { text: out } = build(name, Array.from({ length: 30 }, (_, i) => visit(text, i)));
+    expect(performance.now() - t).toBeLessThan(2_000);
+    expect(out.length).toBeLessThanOrEqual(40_000);
+  });
+
+  it("never leaves half a name where a long note is cut", () => {
+    for (let pad = 3_985; pad <= 4_001; pad++) {
+      const { text } = build("Lakshmi", [visit("x".repeat(pad - 1) + " Lakshmi has a fever")]);
+      expect(text).not.toMatch(/ L[aksh]/);
+    }
+  });
+});

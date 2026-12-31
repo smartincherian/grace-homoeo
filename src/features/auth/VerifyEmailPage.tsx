@@ -1,97 +1,48 @@
-import { useEffect, useRef, useState } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { sendEmailVerification, signOut } from "firebase/auth";
-import { FirebaseError } from "firebase/app";
+import { useState } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { signOut } from "firebase/auth";
 import { Box, Button, Card, CardContent, Typography } from "@mui/material";
 import { useQueryClient } from "@tanstack/react-query";
 import { auth } from "../../lib/firebase";
-import { getAccess, homePath } from "../../lib/access";
-import { ensureUserDoc } from "../../lib/ensureUserDoc";
+import { passwordLinkError, sendPasswordLink } from "../../lib/passwordLink";
 import { useAuth } from "./useAuth";
 import { useToast } from "../../components/useToast";
 import ProductMark from "../../components/ProductMark";
 import { CARD_SX, TOKENS } from "../../theme/theme";
 
+/**
+ * For a password account whose email isn't confirmed. A plain verification link
+ * would also approve a password someone else chose, so the emailed link sets a
+ * new password instead; that confirms the email too.
+ */
 export default function VerifyEmailPage() {
   const { user, loading } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   const navigate = useNavigate();
-  const { showToast } = useToast();
   const queryClient = useQueryClient();
-  const location = useLocation();
-  const autoSent = useRef(false);
-
-  // Sign-in and saved-session paths land here without having sent anything.
-  useEffect(() => {
-    if (loading || !user || autoSent.current) return;
-    autoSent.current = true;
-    if ((location.state as { justSent?: boolean } | null)?.justSent === true)
-      return;
-    sendEmailVerification(user).catch(() => {
-      // Silent: the copy tells them to check their inbox or resend.
-    });
-  }, [loading, user, location.state]);
+  const { showToast } = useToast();
 
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
 
-  const resend = async () => {
+  const send = async () => {
     setBusy(true);
     try {
-      await sendEmailVerification(user);
-      showToast(`Verification email sent to ${user.email}.`, "success");
+      await sendPasswordLink(user.email ?? "");
+      setSent(true);
+      showToast(`Email sent to ${user.email}.`, "success");
     } catch (err) {
-      showToast(
-        err instanceof FirebaseError && err.code === "auth/too-many-requests"
-          ? "Please wait a minute before resending."
-          : "Could not send the email. Please try again.",
-        "error",
-      );
+      showToast(passwordLinkError(err), "error");
     } finally {
       setBusy(false);
     }
   };
 
-  const check = async () => {
-    setBusy(true);
-    try {
-      await user.reload();
-      // Refresh the token so Firestore rules see email_verified == true.
-      await user.getIdToken(true);
-      if (auth.currentUser?.emailVerified) {
-        const access = await getAccess(user);
-        if (access === "signup") {
-          queryClient.setQueryData(["access", user.uid], access);
-          navigate("/setup", { replace: true });
-          return;
-        }
-        if (!access) {
-          showToast(
-            `${user.email ?? "This account"} is not allowed to sign in.`,
-            "error",
-          );
-          await signOut(auth);
-          navigate("/login", { replace: true });
-          return;
-        }
-        queryClient.setQueryData(["access", user.uid], access);
-        await ensureUserDoc(user);
-        navigate(homePath(access), { replace: true });
-      } else {
-        showToast(
-          "Not verified yet. Check your inbox and spam folder.",
-          "info",
-        );
-      }
-    } catch {
-      showToast("Could not check verification. Please try again.", "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const switchAccount = async () => {
+  // Choosing the new password ends this session, so signing in is always next.
+  const toLogin = async () => {
     await signOut(auth);
+    queryClient.removeQueries({ queryKey: ["access"] });
     navigate("/login", { replace: true });
   };
 
@@ -123,43 +74,34 @@ export default function VerifyEmailPage() {
             </Box>
           </Box>
           <Typography variant="h1" sx={{ fontSize: 22, mb: 1 }}>
-            Verify your email
+            Confirm your email
           </Typography>
           <Typography sx={{ color: "text.secondary", mb: 0.5 }}>
-            We sent a verification link to
+            {sent
+              ? "Open the link we sent, choose a password, then sign in with it:"
+              : "To keep clinic data safe, choose your password from a link we email to"}
           </Typography>
-          <Typography sx={{ fontWeight: 700, mb: 2, wordBreak: "break-all" }}>
+          <Typography sx={{ fontWeight: 700, mb: 3, wordBreak: "break-all" }}>
             {user.email}
           </Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 3 }}>
-            Open the link in that email, then come back and tap the button
-            below.
-          </Typography>
           <Button
-            variant="contained"
+            variant={sent ? "outlined" : "contained"}
             fullWidth
             size="large"
             disabled={busy}
-            onClick={() => void check()}
+            onClick={() => void send()}
             sx={{ mb: 1.5 }}
           >
-            I've verified
+            {sent ? "Send it again" : "Email me the link"}
           </Button>
           <Button
-            variant="outlined"
+            variant={sent ? "contained" : "text"}
             fullWidth
+            size="large"
             disabled={busy}
-            onClick={() => void resend()}
-            sx={{ mb: 1.5 }}
+            onClick={() => void toLogin()}
           >
-            Resend email
-          </Button>
-          <Button
-            fullWidth
-            disabled={busy}
-            onClick={() => void switchAccount()}
-          >
-            Use a different account
+            {sent ? "Go to sign in" : "Use a different account"}
           </Button>
         </CardContent>
       </Card>

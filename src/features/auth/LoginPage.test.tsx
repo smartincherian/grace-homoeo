@@ -5,23 +5,16 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const h = vi.hoisted(() => ({
-  sendPasswordResetEmail: vi.fn(),
+  sendPasswordLink: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
-  createUserWithEmailAndPassword: vi.fn(),
-  sendEmailVerification: vi.fn(),
   signInWithPopup: vi.fn(),
   signOut: vi.fn(),
   navigate: vi.fn(),
 }));
-const sendPasswordResetEmail = h.sendPasswordResetEmail;
 vi.mock("firebase/auth", () => ({
   GoogleAuthProvider: class {},
-  sendPasswordResetEmail: (...a: unknown[]) => h.sendPasswordResetEmail(...a),
   signInWithEmailAndPassword: (...a: unknown[]) =>
     h.signInWithEmailAndPassword(...a),
-  createUserWithEmailAndPassword: (...a: unknown[]) =>
-    h.createUserWithEmailAndPassword(...a),
-  sendEmailVerification: (...a: unknown[]) => h.sendEmailVerification(...a),
   signInWithPopup: (...a: unknown[]) => h.signInWithPopup(...a),
   signOut: (...a: unknown[]) => h.signOut(...a),
 }));
@@ -34,13 +27,16 @@ vi.mock("../../lib/access", () => ({
   getAccess: vi.fn(),
   homePath: vi.fn(),
 }));
+vi.mock("../../lib/passwordLink", () => ({
+  sendPasswordLink: (...a: unknown[]) => h.sendPasswordLink(...a),
+  passwordLinkError: () => "link error",
+}));
 vi.mock("../../lib/ensureUserDoc", () => ({ ensureUserDoc: vi.fn() }));
 const showToast = vi.fn();
 vi.mock("../../components/useToast", () => ({
   useToast: () => ({ showToast }),
 }));
 
-import { FirebaseError } from "firebase/app";
 import { getAccess } from "../../lib/access";
 import { ensureUserDoc } from "../../lib/ensureUserDoc";
 import LoginPage from "./LoginPage";
@@ -55,7 +51,6 @@ const renderLogin = () =>
   );
 
 beforeEach(() => {
-  sendPasswordResetEmail.mockReset();
   showToast.mockReset();
   Object.values(h).forEach((f) => f.mockReset());
 });
@@ -80,7 +75,7 @@ test("Forgot password asks for an email first", async () => {
   const user = userEvent.setup();
   renderLogin();
   await user.click(screen.getByRole("button", { name: /forgot password/i }));
-  expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+  expect(h.sendPasswordLink).not.toHaveBeenCalled();
   expect(showToast).toHaveBeenCalledWith(
     expect.stringMatching(/enter your email/i),
     "info",
@@ -88,15 +83,12 @@ test("Forgot password asks for an email first", async () => {
 });
 
 test("Forgot password sends a reset email to the typed address", async () => {
-  sendPasswordResetEmail.mockResolvedValue(undefined);
+  h.sendPasswordLink.mockResolvedValue(undefined);
   const user = userEvent.setup();
   renderLogin();
   await user.type(screen.getByLabelText(/email/i), "doc@gmail.com");
   await user.click(screen.getByRole("button", { name: /forgot password/i }));
-  expect(sendPasswordResetEmail).toHaveBeenCalledWith(
-    { name: "auth" },
-    "doc@gmail.com",
-  );
+  expect(h.sendPasswordLink).toHaveBeenCalledWith("doc@gmail.com", false);
   await waitFor(() =>
     expect(showToast).toHaveBeenCalledWith(
       expect.stringMatching(/reset link/i),
@@ -122,77 +114,33 @@ test("password sign-in of an unverified user goes to /verify-email", async () =>
   expect(showToast).not.toHaveBeenCalled();
 });
 
-const openCreate = async (user: ReturnType<typeof userEvent.setup>) => {
+const create = async () => {
+  const user = userEvent.setup();
+  renderLogin();
   await user.click(screen.getByRole("button", { name: /create account/i }));
+  expect(screen.queryByLabelText(/password/i)).toBeNull();
   await user.type(screen.getByLabelText(/email/i), "new@gmail.com");
-  await user.type(screen.getByLabelText(/password/i), "secret1");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
 };
 
-test("Create account toggle creates the account, emails a verification link and goes to /verify-email", async () => {
-  const created = { uid: "u2", email: "new@gmail.com" };
-  h.createUserWithEmailAndPassword.mockResolvedValue({ user: created });
-  h.sendEmailVerification.mockResolvedValue(undefined);
-  const user = userEvent.setup();
-  renderLogin();
-  await openCreate(user);
-  await user.click(screen.getByRole("button", { name: "Create account" }));
+test("Create account emails a link instead of taking a password, then shows sign-in", async () => {
+  h.sendPasswordLink.mockResolvedValue(undefined);
+  await create();
+  expect(h.sendPasswordLink).toHaveBeenCalledWith("new@gmail.com", true);
+  expect(await screen.findByLabelText(/password/i)).toBeInTheDocument();
+  expect(showToast).toHaveBeenCalledWith(
+    expect.stringMatching(/link to choose a password/i),
+    "success",
+  );
+});
+
+test("Create account reports a failed send and stays put", async () => {
+  h.sendPasswordLink.mockRejectedValue(new Error("x"));
+  await create();
   await waitFor(() =>
-    expect(h.navigate).toHaveBeenCalledWith("/verify-email", {
-      replace: true,
-      state: { justSent: true },
-    }),
+    expect(showToast).toHaveBeenCalledWith("link error", "error"),
   );
-  expect(h.createUserWithEmailAndPassword).toHaveBeenCalledWith(
-    { name: "auth" },
-    "new@gmail.com",
-    "secret1",
-  );
-  expect(h.sendEmailVerification).toHaveBeenCalledWith(created);
-});
-
-test("Create account still goes to /verify-email when the verification send fails", async () => {
-  h.createUserWithEmailAndPassword.mockResolvedValue({
-    user: { uid: "u2", email: "new@gmail.com" },
-  });
-  h.sendEmailVerification.mockRejectedValue(new Error("boom"));
-  const user = userEvent.setup();
-  renderLogin();
-  await openCreate(user);
-  await user.click(screen.getByRole("button", { name: "Create account" }));
-  await waitFor(() =>
-    expect(h.navigate).toHaveBeenCalledWith("/verify-email", {
-      replace: true,
-      state: { justSent: false },
-    }),
-  );
-  expect(showToast).not.toHaveBeenCalled();
-});
-
-test("password field autocomplete follows the mode", async () => {
-  const user = userEvent.setup();
-  renderLogin();
-  const pw = () => screen.getByLabelText(/password/i);
-  expect(pw()).toHaveAttribute("autocomplete", "current-password");
-  await user.click(screen.getByRole("button", { name: /create account/i }));
-  expect(pw()).toHaveAttribute("autocomplete", "new-password");
-});
-
-test.each([
-  [
-    "auth/email-already-in-use",
-    "An account already exists for this email. Sign in or reset your password.",
-  ],
-  ["auth/weak-password", "Password must be at least 6 characters."],
-])("Create account maps %s to a friendly toast", async (code, message) => {
-  h.createUserWithEmailAndPassword.mockRejectedValue(
-    new FirebaseError(code, "x"),
-  );
-  const user = userEvent.setup();
-  renderLogin();
-  await openCreate(user);
-  await user.click(screen.getByRole("button", { name: "Create account" }));
-  await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, "error"));
-  expect(h.navigate).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText(/password/i)).toBeNull();
 });
 
 const googleSignIn = async (access: unknown) => {
@@ -226,4 +174,12 @@ test("Google sign-in with no access still toasts and signs out", async () => {
   );
   expect(h.signOut).toHaveBeenCalled();
   expect(h.navigate).not.toHaveBeenCalled();
+});
+
+test("a password nobody confirmed goes to /verify-email", async () => {
+  await googleSignIn("unconfirmed");
+  await waitFor(() =>
+    expect(h.navigate).toHaveBeenCalledWith("/verify-email", { replace: true }),
+  );
+  expect(ensureUserDoc).not.toHaveBeenCalled();
 });

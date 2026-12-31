@@ -6,6 +6,8 @@ import { logger } from "firebase-functions";
 import { realDeps, type Deps } from "./deps.js";
 import * as h from "./handlers.js";
 import * as online from "./onlineBooking.js";
+import { confirmPassword as confirmOwnPassword, preparePassword as prepare } from "./passwordAccess.js";
+import { clientIp } from "./ipLimit.js";
 import { safeClinicId, safePatientId } from "./logIds.js";
 
 setGlobalOptions({ region: "asia-south1", maxInstances: 5 });
@@ -56,13 +58,21 @@ export const getBookingPage = onCall((req) =>
   run("getBookingPage", req.data, () => online.getBookingPage(deps(), req.data), BOOKING_GENERIC),
 );
 export const bookOnline = onCall({ secrets: [turnstileSecret] }, (req) =>
-  run("bookOnline", req.data, () => online.bookOnline(deps(), req.data), BOOKING_GENERIC),
+  run("bookOnline", req.data, () => online.bookOnline(deps(), clientIp(req.rawRequest), req.data), BOOKING_GENERIC),
 );
 export const getOnlineBooking = onCall((req) =>
   run("getOnlineBooking", undefined, () => online.getOnlineBooking(deps(), req.data), BOOKING_GENERIC),
 );
 export const cancelOnlineBooking = onCall((req) =>
   run("cancelOnlineBooking", undefined, () => online.cancelOnlineBooking(deps(), req.data), BOOKING_GENERIC),
+);
+
+// Public: the first step of "Create account" and "Forgot password".
+export const preparePassword = onCall({ secrets: [turnstileSecret] }, (req) =>
+  run("preparePassword", undefined, () => prepare(deps(), clientIp(req.rawRequest), req.data), BOOKING_GENERIC),
+);
+export const confirmPassword = onCall((req) =>
+  run("confirmPassword", undefined, () => confirmOwnPassword(deps(), req.auth), BOOKING_GENERIC),
 );
 
 export const cleanupClinic = onDocumentDeleted("clinics/{clinicId}", (e) =>

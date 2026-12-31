@@ -20,7 +20,14 @@ vi.mock("firebase/firestore", () => ({
 }));
 vi.mock("./firebase", () => ({ db: {} }));
 
-import { addUser, listSeats, removeUser, setOwner, SeatError } from "./seats";
+import {
+  addUser,
+  inviteUser,
+  listSeats,
+  removeUser,
+  setOwner,
+  SeatError,
+} from "./seats";
 import { SUPERADMIN_EMAIL } from "./access";
 
 beforeEach(() => {
@@ -116,9 +123,7 @@ describe("addUser", () => {
   });
 
   it("maps permission-denied on commit to unavailable", async () => {
-    commit.mockRejectedValue(
-      new FirebaseError("permission-denied", "denied"),
-    );
+    commit.mockRejectedValue(new FirebaseError("permission-denied", "denied"));
     expect(await codeOf(addUser("c1", "n@x.com", "sa", []))).toBe(
       "unavailable",
     );
@@ -131,7 +136,63 @@ describe("addUser", () => {
   });
 });
 
+describe("inviteUser", () => {
+  const clinic = { id: "c1", name: "One" };
+
+  it("holds the seat and writes the invitation, but no allow-list entry", async () => {
+    await expect(
+      inviteUser(clinic, " N@x.com", "o@x.com", [
+        { seat: "1", email: "o@x.com" },
+      ]),
+    ).resolves.toEqual({ seat: "2", email: "n@x.com", pending: true });
+    expect(batchSet.mock.calls).toEqual([
+      [{ path: "clinics/c1/seats/2" }, { email: "n@x.com", pending: true }],
+      [
+        { path: "invites/c1_2" },
+        {
+          email: "n@x.com",
+          clinicId: "c1",
+          clinicName: "One",
+          seat: "2",
+          invitedAt: expect.any(Number),
+          invitedBy: "o@x.com",
+        },
+      ],
+    ]);
+  });
+
+  it("counts seats held for others", async () => {
+    const seats = (["1", "2", "3"] as const).map((seat) => ({
+      seat,
+      email: `${seat}@x.com`,
+      pending: true,
+    }));
+    expect(await codeOf(inviteUser(clinic, "n@x.com", "o", seats))).toBe(
+      "full",
+    );
+  });
+});
+
 describe("removeUser", () => {
+  it("withdraws an invitation with its seat", async () => {
+    await removeUser(
+      "c1",
+      { seat: "2", email: "u@x.com", pending: true },
+      "o@x.com",
+    );
+    expect(batchDelete.mock.calls).toEqual([
+      [{ path: "clinics/c1/seats/2" }],
+      [{ path: "invites/c1_2" }],
+    ]);
+  });
+
+  it("reports a user the superadmin turned off", async () => {
+    commit.mockRejectedValue(new FirebaseError("permission-denied", "x"));
+    expect(
+      await codeOf(removeUser("c1", { seat: "2", email: "u@x.com" }, "o")),
+    ).toBe("blocked");
+  });
+
   it("refuses to remove the owner", async () => {
     const code = await codeOf(
       removeUser("c1", { seat: "1", email: "o@x.com" }, "o@x.com"),

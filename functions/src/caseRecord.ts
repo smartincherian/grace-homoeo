@@ -21,6 +21,9 @@ export interface CaseInput {
 export const MAX_VISITS = 30;
 export const MAX_LSMC = 50;
 export const MAX_CHARS = 40_000;
+/** Longest name and free-text field that is read: matching takes about name words x text length. */
+export const MAX_NAME = 200;
+export const MAX_FIELD = 4_000;
 
 const TZ = "Asia/Kolkata";
 
@@ -31,9 +34,20 @@ export function featuresFor(type: ClinicType) {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Cuts between words, so half of a name can't be left at the end where redaction would miss it. */
+function clip(text: string): string {
+  if (text.length <= MAX_FIELD) return text;
+  const cut = text.slice(0, MAX_FIELD);
+  return cut.replace(/(?<=[^\p{L}\p{M}\p{N}])[\p{L}\p{M}\p{N}]+$/u, "");
+}
+
 export function redactName(text: string, name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return text;
+  return nameRedactor(name)(text);
+}
+
+function nameRedactor(name: string): (text: string) => string {
+  const trimmed = name.slice(0, MAX_NAME).trim();
+  if (!trimmed) return (text) => text;
   const parts = trimmed
     .split(/[\s\-'\u2019]+/u)
     .filter((w) => (w.match(/[\p{L}\p{M}]/gu) ?? []).length >= 3);
@@ -41,7 +55,7 @@ export function redactName(text: string, name: string): string {
   const tokens = trimmed.split(/\s+/u).filter((w) => w.length >= 3);
   const alts = [full, ...tokens.map(escapeRe), ...parts.map(escapeRe)].sort((x, y) => y.length - x.length);
   const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${alts.join("|")})(?![\\p{L}\\p{M}\\p{N}])`, "giu");
-  return text.replace(re, "the patient");
+  return (text) => text.replace(re, "the patient");
 }
 
 function ymd(ms: number): { y: number; m: number; d: number } {
@@ -124,7 +138,8 @@ export function buildCaseRecord(input: CaseInput): {
 } {
   const { type, patient, now } = input;
   const f = featuresFor(type);
-  const redact = (s: string) => redactName(s, patient.name);
+  const redactor = nameRedactor(patient.name);
+  const redact = (s: string) => redactor(clip(s));
 
   const all = [...input.consultations];
   const consultationCount = all.length;
@@ -170,15 +185,16 @@ export function buildCaseRecord(input: CaseInput): {
     }
   }
 
-  const render = (visits: Visit[]): string => {
+  const blocks = newest.map(visitBlock);
+  const render = (visits: string[]): string => {
     const out = [`Age: ${ageLabel(patient.dob, now)}`, `Gender: ${patient.gender || "unknown"}`, "", "## Consultations (newest first)"];
-    out.push(visits.length ? visits.map(visitBlock).join("\n\n") : "No consultations recorded");
+    out.push(visits.length ? visits.join("\n\n") : "No consultations recorded");
     out.push("", "## Generals", generalsLines.length ? generalsLines.join("\n") : "None recorded");
     if (f.lsmc) out.push("", "## LSMC", lsmcLines.length ? lsmcLines.join("\n") : "None recorded");
     return out.join("\n");
   };
 
-  let visits = newest;
+  let visits = blocks;
   let text = render(visits);
   while (text.length > MAX_CHARS && visits.length > 1) {
     visits = visits.slice(0, -1);

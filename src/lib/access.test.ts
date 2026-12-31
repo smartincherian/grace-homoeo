@@ -18,7 +18,15 @@ import {
   normalizeEmail,
 } from "./access";
 
-const user = (email: string | null) => ({ uid: "u1", email }) as never;
+const user = (email: string | null) =>
+  ({
+    uid: "u1",
+    email,
+    getIdTokenResult: async () => ({
+      signInProvider: "google.com",
+      claims: {},
+    }),
+  }) as never;
 
 beforeEach(() => {
   getDoc.mockReset();
@@ -212,5 +220,41 @@ describe("canManageClinic", () => {
     expect(canManageClinic(owner, "c2")).toBe(false);
     expect(canManageClinic(member, "c1")).toBe(false);
     expect(canManageClinic(undefined, "c1")).toBe(false);
+  });
+});
+
+describe("password sign-ins", () => {
+  const withTokens = (email: string, ...mailbox: (string | undefined)[]) => {
+    const getIdTokenResult = vi.fn();
+    for (const m of mailbox)
+      getIdTokenResult.mockResolvedValueOnce({
+        signInProvider: "password",
+        claims: { mailbox: m },
+      });
+    return {
+      user: { uid: "u1", email, getIdTokenResult } as never,
+      getIdTokenResult,
+    };
+  };
+  beforeEach(() => getDoc.mockResolvedValue({ exists: () => false }));
+
+  it("count once our function confirmed them for this very email", async () => {
+    const t = withTokens("Dr@x.com", "dr@x.com");
+    expect(await getAccess(t.user)).toBe("signup");
+    expect(t.getIdTokenResult).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh an older saved token before giving up", async () => {
+    const t = withTokens("dr@x.com", undefined, "dr@x.com");
+    expect(await getAccess(t.user)).toBe("signup");
+    expect(t.getIdTokenResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it("are unconfirmed otherwise, the superadmin included", async () => {
+    for (const email of ["dr@x.com", "smartin.cherian@gmail.com"]) {
+      const t = withTokens(email, "other@x.com", "other@x.com");
+      expect(await getAccess(t.user)).toBe("unconfirmed");
+    }
+    expect(getDoc).not.toHaveBeenCalled();
   });
 });

@@ -34,6 +34,17 @@ vi.mock("./signupRepo", () => ({
   createOwnClinic: (...a: unknown[]) => h.createOwnClinic(...a),
 }));
 
+const inv = vi.hoisted(() => ({
+  list: vi.fn(),
+  accept: vi.fn(),
+  decline: vi.fn(),
+}));
+vi.mock("./invitesRepo", () => ({
+  listMyInvites: (...a: unknown[]) => inv.list(...a),
+  acceptInvite: (...a: unknown[]) => inv.accept(...a),
+  declineInvite: (...a: unknown[]) => inv.decline(...a),
+}));
+
 import SetupPage from "./SetupPage";
 
 function Patients() {
@@ -62,6 +73,7 @@ beforeEach(() => {
   h.user = { uid: "u1", email: "o@x.com", emailVerified: true };
   h.getAccess.mockResolvedValue("signup");
   h.isSlugTaken.mockResolvedValue(false);
+  inv.list.mockResolvedValue([]);
   h.createOwnClinic.mockResolvedValue(undefined);
 });
 
@@ -237,5 +249,46 @@ describe("SetupPage", () => {
       await screen.findByText("PATIENTS-ROUTE-RENDERED"),
     ).toBeInTheDocument();
     expect(h.createOwnClinic).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("invitations", () => {
+  const invite = {
+    id: "c1_2",
+    clinicId: "c1",
+    clinicName: "Sunrise",
+    seat: "2",
+    invitedBy: "owner@x.com",
+  };
+  beforeEach(() => inv.list.mockResolvedValue([invite]));
+
+  it("joins only when the person taps Join, then goes to that clinic", async () => {
+    renderPage();
+    expect(await screen.findByText("Join Sunrise?")).toBeInTheDocument();
+    expect(screen.getByText(/owner@x\.com/)).toBeInTheDocument();
+    expect(inv.accept).not.toHaveBeenCalled();
+    h.getAccess.mockResolvedValue({ superadmin: false, clinicId: "c1" });
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    expect(
+      await screen.findByText("PATIENTS-ROUTE-RENDERED"),
+    ).toBeInTheDocument();
+    expect(inv.accept).toHaveBeenCalledWith(invite, "o@x.com");
+  });
+
+  it("declines and can still register a clinic", async () => {
+    renderPage();
+    await screen.findByText("Join Sunrise?");
+    inv.list.mockResolvedValue([]);
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(inv.decline).toHaveBeenCalledWith(invite);
+    await waitFor(() => expect(screen.queryByText("Join Sunrise?")).toBeNull());
+    expect(screen.getByLabelText(/clinic name/i)).toBeInTheDocument();
+  });
+
+  it("sends an unconfirmed password account to confirm its email", async () => {
+    h.getAccess.mockResolvedValue("unconfirmed");
+    renderPage();
+    expect(await screen.findByText("verify page")).toBeInTheDocument();
+    expect(inv.list).not.toHaveBeenCalled();
   });
 });

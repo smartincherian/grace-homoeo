@@ -11,7 +11,7 @@ const showToast = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/useSeats", () => ({
   useSeats: () => ({ status: "success", data: seats.value }),
-  useAddUser: () => ({ mutate: addMutate, isPending: false }),
+  useInviteUser: () => ({ mutate: addMutate, isPending: false }),
   useRemoveUser: () => ({ mutate: removeMutate, isPending: false }),
 }));
 vi.mock("../../lib/clinicQueries", () => ({
@@ -61,18 +61,23 @@ test("lists seats with Owner and Member chips and the count", () => {
   expect(screen.getByText("2 of 3 users")).toBeInTheDocument();
   expect(
     screen.getByText(
-      "Added users sign in with Google, or create a password on the login page and verify their email.",
+      "Invited people sign in with Google, or with Create account on the login page, then tap Join. They have no access until they do.",
     ),
   ).toBeInTheDocument();
 });
 
-test("adds a user with the current seats and signed-in email", async () => {
+test("invites a user with the current seats and signed-in email", async () => {
   const user = userEvent.setup();
   renderPage();
   await user.type(screen.getByLabelText(/email/i), "new@x.com");
-  await user.click(screen.getByRole("button", { name: "Add user" }));
+  await user.click(screen.getByRole("button", { name: "Invite" }));
   expect(addMutate).toHaveBeenCalledWith(
-    { email: "new@x.com", addedBy: "owner@x.com", seats: seats.value },
+    {
+      clinicName: "C1",
+      email: "new@x.com",
+      invitedBy: "owner@x.com",
+      seats: seats.value,
+    },
     expect.any(Object),
   );
 });
@@ -80,7 +85,7 @@ test("adds a user with the current seats and signed-in email", async () => {
 test("disables adding at 3 users", () => {
   seats.value = [...seats.value, { seat: "3", email: "z@x.com" }];
   renderPage();
-  expect(screen.getByRole("button", { name: "Add user" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Invite" })).toBeDisabled();
   expect(screen.getByText(MAX)).toBeInTheDocument();
 });
 
@@ -88,14 +93,18 @@ test.each([
   ["duplicate", "Already a user of this clinic."],
   ["superadmin", "Enter a valid email address."],
   ["invalid", "Enter a valid email address."],
-  ["unavailable", "This email can't be added."],
+  ["unavailable", "This email can't be invited."],
+  [
+    "blocked",
+    "The administrator turned this user off. Only they can remove them.",
+  ],
   ["full", MAX],
 ] as const)("maps %s error to a toast", async (code, message) => {
   const user = userEvent.setup();
   addMutate.mockImplementation((_v, opts) => opts.onError(new SeatError(code)));
   renderPage();
   await user.type(screen.getByLabelText(/email/i), "new@x.com");
-  await user.click(screen.getByRole("button", { name: "Add user" }));
+  await user.click(screen.getByRole("button", { name: "Invite" }));
   expect(showToast).toHaveBeenCalledWith(message, "error");
 });
 
@@ -104,7 +113,7 @@ test("clears the field after a successful add", async () => {
   addMutate.mockImplementation((_v, opts) => opts.onSuccess());
   renderPage();
   await user.type(screen.getByLabelText(/email/i), "new@x.com");
-  await user.click(screen.getByRole("button", { name: "Add user" }));
+  await user.click(screen.getByRole("button", { name: "Invite" }));
   await waitFor(() => expect(screen.getByLabelText(/email/i)).toHaveValue(""));
 });
 
@@ -122,6 +131,22 @@ test("removes a member after confirmation, never the owner", async () => {
     ),
   ).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  expect(removeMutate).toHaveBeenCalledWith(
+    { seat: seats.value[1], ownerEmail: "owner@x.com" },
+    expect.any(Object),
+  );
+});
+
+test("shows an unanswered invitation and withdraws it", async () => {
+  seats.value = [
+    { seat: "1", email: "owner@x.com" },
+    { seat: "2", email: "m@x.com", pending: true },
+  ];
+  const user = userEvent.setup();
+  renderPage();
+  expect(screen.getByText("Invited")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Remove m@x.com" }));
+  await user.click(screen.getByRole("button", { name: "Withdraw" }));
   expect(removeMutate).toHaveBeenCalledWith(
     { seat: seats.value[1], ownerEmail: "owner@x.com" },
     expect.any(Object),

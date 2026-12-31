@@ -38,7 +38,7 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
     if (denied) void signOut(auth);
   }, [denied]);
 
-  if (user && !user.emailVerified) {
+  if (user && (!user.emailVerified || access.data === "unconfirmed")) {
     return <Navigate to="/verify-email" replace />;
   }
   if (user && access.data === "signup") {

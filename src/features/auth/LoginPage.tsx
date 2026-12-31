@@ -1,9 +1,6 @@
 import { useState } from "react";
 import {
-  createUserWithEmailAndPassword,
   GoogleAuthProvider,
-  sendEmailVerification,
-  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -24,6 +21,7 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { auth } from "../../lib/firebase";
 import { getAccess, homePath } from "../../lib/access";
+import { passwordLinkError, sendPasswordLink } from "../../lib/passwordLink";
 import { ensureUserDoc } from "../../lib/ensureUserDoc";
 import { useToast } from "../../components/useToast";
 import { TOKENS } from "../../theme/theme";
@@ -84,6 +82,10 @@ export default function LoginPage() {
         return;
       }
       const access = await getAccess(user);
+      if (access === "unconfirmed") {
+        navigate("/verify-email", { replace: true });
+        return;
+      }
       if (access === "signup") {
         queryClient.setQueryData(["access", user.uid], access);
         navigate("/setup", { replace: true });
@@ -109,34 +111,30 @@ export default function LoginPage() {
     }
   };
 
-  const createAccount = async () => {
+  /**
+   * Emails a link to choose a password: for a new account, a forgotten one, or
+   * a Google-only account. Whoever opens the mailbox sets the password.
+   */
+  const emailLink = async (create: boolean) => {
+    const target = email.trim();
+    if (!target) {
+      showToast("Enter your email above, then tap Forgot password.", "info");
+      return;
+    }
     setBusy(true);
     try {
-      const { user } = await createUserWithEmailAndPassword(
-        auth,
-        email,
-        password,
-      );
-      // The account exists now; a failed send is recoverable via Resend.
-      let justSent = true;
-      try {
-        await sendEmailVerification(user);
-      } catch {
-        justSent = false;
-      }
-      navigate("/verify-email", { replace: true, state: { justSent } });
-    } catch (err) {
-      const code = err instanceof FirebaseError ? err.code : "";
+      await sendPasswordLink(target, create);
+      // Same message whether or not the account exists, to avoid leaking it.
       showToast(
-        code === "auth/email-already-in-use"
-          ? "An account already exists for this email. Sign in or reset your password."
-          : code === "auth/weak-password"
-            ? "Password must be at least 6 characters."
-            : code === "auth/invalid-email"
-              ? "Enter a valid email address."
-              : "Could not create the account. Please try again.",
-        "error",
+        create
+          ? `We've emailed ${target} a link to choose a password. Then sign in here.`
+          : `If ${target} has an account, a reset link is on its way.`,
+        "success",
       );
+      setCreating(false);
+      setPassword("");
+    } catch (err) {
+      showToast(passwordLinkError(err), "error");
     } finally {
       setBusy(false);
     }
@@ -145,43 +143,13 @@ export default function LoginPage() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (creating) {
-      void createAccount();
+      void emailLink(true);
       return;
     }
     void signIn(
       () => signInWithEmailAndPassword(auth, email, password),
       "Login failed. Check your email and password, or reset your password.",
     );
-  };
-
-  /**
-   * Emails a reset link. Also how a Google-only account gets its password
-   * back: Firebase drops an unverified password when Google signs in.
-   */
-  const resetPassword = async () => {
-    const target = email.trim();
-    if (!target) {
-      showToast("Enter your email above, then tap Forgot password.", "info");
-      return;
-    }
-    setBusy(true);
-    try {
-      await sendPasswordResetEmail(auth, target);
-      // Same message whether or not the account exists, to avoid leaking it.
-      showToast(
-        `If ${target} has an account, a reset link is on its way.`,
-        "success",
-      );
-    } catch (err) {
-      showToast(
-        err instanceof FirebaseError && err.code === "auth/invalid-email"
-          ? "Enter a valid email address."
-          : "Could not send the reset email. Please try again.",
-        "error",
-      );
-    } finally {
-      setBusy(false);
-    }
   };
 
   const signInWithGoogle = () =>
@@ -238,27 +206,35 @@ export default function LoginPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-          <TextField
-            label="Password"
-            type="password"
-            autoComplete={creating ? "new-password" : "current-password"}
-            fullWidth
-            required
-            sx={{ mb: 1 }}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <Box sx={{ textAlign: "right", mb: 2 }}>
-            <Link
-              component="button"
-              type="button"
-              variant="body2"
-              disabled={busy}
-              onClick={() => void resetPassword()}
-            >
-              Forgot password?
-            </Link>
-          </Box>
+          {creating ? (
+            <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 2 }}>
+              We'll email you a link to choose your password.
+            </Typography>
+          ) : (
+            <>
+              <TextField
+                label="Password"
+                type="password"
+                autoComplete="current-password"
+                fullWidth
+                required
+                sx={{ mb: 1 }}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <Box sx={{ textAlign: "right", mb: 2 }}>
+                <Link
+                  component="button"
+                  type="button"
+                  variant="body2"
+                  disabled={busy}
+                  onClick={() => void emailLink(false)}
+                >
+                  Forgot password?
+                </Link>
+              </Box>
+            </>
+          )}
           <Button
             type="submit"
             variant="contained"
@@ -268,7 +244,7 @@ export default function LoginPage() {
           >
             {creating
               ? busy
-                ? "Creating..."
+                ? "Sending..."
                 : "Create account"
               : busy
                 ? "Signing in..."

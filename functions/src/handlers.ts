@@ -1,12 +1,12 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import type { Deps } from "./deps.js";
-import { assertAccess } from "./access.js";
+import { assertAccess, type AuthToken } from "./access.js";
 import { buildCaseRecord, systemInstruction, type Visit } from "./caseRecord.js";
 import { GEMINI_MODEL, generateBullets, validateGeminiKey } from "./gemini.js";
 import { checkAndCount } from "./rateLimit.js";
 
 
-type Auth = { token: { email?: string; email_verified?: boolean; name?: string } } | undefined;
+type Auth = { token: AuthToken } | undefined;
 
 export interface AiStatus {
   provider: "gemini";

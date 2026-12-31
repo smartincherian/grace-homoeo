@@ -10,6 +10,10 @@ vi.mock("firebase/auth", () => ({
   },
   linkWithCredential: (...a: unknown[]) => linkWithCredential(...a),
 }));
+const confirmOwnPassword = vi.fn();
+vi.mock("../../lib/passwordLink", () => ({
+  confirmOwnPassword: () => confirmOwnPassword(),
+}));
 const showToast = vi.fn();
 vi.mock("../../components/useToast", () => ({
   useToast: () => ({ showToast }),
@@ -21,6 +25,8 @@ const user = { email: "doc@gmail.com", providerData: [] } as never;
 
 beforeEach(() => {
   linkWithCredential.mockReset();
+  confirmOwnPassword.mockReset();
+  confirmOwnPassword.mockResolvedValue(undefined);
   showToast.mockReset();
 });
 
@@ -52,6 +58,7 @@ test("links an email/password credential to the signed-in user", async () => {
     password: "secret12",
   });
   await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(confirmOwnPassword).toHaveBeenCalledTimes(1);
   expect(showToast).toHaveBeenCalledWith(
     expect.stringMatching(/password set/i),
     "success",

@@ -18,7 +18,7 @@ import { PageHeader } from "../../components/PageLayout";
 import { useToast } from "../../components/useToast";
 import { useAuth } from "../auth/useAuth";
 import { useClinic } from "../../lib/clinicQueries";
-import { useAddUser, useRemoveUser, useSeats } from "../../lib/useSeats";
+import { useInviteUser, useRemoveUser, useSeats } from "../../lib/useSeats";
 import { SEAT_IDS, SeatError, type Seat } from "../../lib/seats";
 import { normalizeEmail } from "../../lib/access";
 import { CARD_SX, PILL_SX, TOKENS } from "../../theme/theme";
@@ -34,7 +34,9 @@ function errorMessage(e: unknown): string {
       case "invalid":
         return "Enter a valid email address.";
       case "unavailable":
-        return "This email can't be added.";
+        return "This email can't be invited.";
+      case "blocked":
+        return "The administrator turned this user off. Only they can remove them.";
       case "full":
         return MAX_TEXT;
     }
@@ -48,8 +50,9 @@ export default function PeoplePage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const { status, data } = useSeats(clinicSlug);
-  const ownerEmail = useClinic(clinicSlug).data?.ownerEmail;
-  const addUser = useAddUser(clinicSlug);
+  const clinic = useClinic(clinicSlug).data;
+  const ownerEmail = clinic?.ownerEmail;
+  const invite = useInviteUser(clinicSlug);
   const removeUser = useRemoveUser(clinicSlug);
   const [email, setEmail] = useState("");
   const [toRemove, setToRemove] = useState<Seat | null>(null);
@@ -61,13 +64,18 @@ export default function PeoplePage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (full || !email.trim()) return;
-    addUser.mutate(
-      { email, addedBy: normalizeEmail(user?.email ?? ""), seats },
+    if (full || !clinic || !email.trim()) return;
+    invite.mutate(
+      {
+        clinicName: clinic.name,
+        email,
+        invitedBy: normalizeEmail(user?.email ?? ""),
+        seats,
+      },
       {
         onSuccess: () => {
           setEmail("");
-          showToast("User added", "success");
+          showToast("Invited. Ask them to sign in and tap Join.", "success");
         },
         onError: (err) => showToast(errorMessage(err), "error"),
       },
@@ -81,7 +89,11 @@ export default function PeoplePage() {
     removeUser.mutate(
       { seat, ownerEmail },
       {
-        onSuccess: () => showToast("User removed", "success"),
+        onSuccess: () =>
+          showToast(
+            seat.pending ? "Invitation withdrawn" : "User removed",
+            "success",
+          ),
         onError: (err) => showToast(errorMessage(err), "error"),
       },
     );
@@ -127,7 +139,7 @@ export default function PeoplePage() {
                         color: owner ? TOKENS.blue700 : TOKENS.muted,
                       }}
                     >
-                      {owner ? "Owner" : "Member"}
+                      {owner ? "Owner" : s.pending ? "Invited" : "Member"}
                     </Box>
                   </Stack>
                 }
@@ -147,8 +159,8 @@ export default function PeoplePage() {
           })}
         </QueryStates>
         <Typography sx={{ fontSize: 13, color: "text.secondary", mt: 2 }}>
-          Added users sign in with Google, or create a password on the login
-          page and verify their email.
+          Invited people sign in with Google, or with Create account on the
+          login page, then tap Join. They have no access until they do.
         </Typography>
       </Box>
       <Box
@@ -174,22 +186,24 @@ export default function PeoplePage() {
           <Button
             type="submit"
             variant="contained"
-            disabled={full || addUser.isPending}
+            disabled={full || !clinic || invite.isPending}
             sx={{ height: 40, flex: "none" }}
           >
-            Add user
+            Invite
           </Button>
         </Stack>
       </Box>
       <ConfirmDialog
         open={!!toRemove}
-        title="Remove user?"
+        title={toRemove?.pending ? "Withdraw invitation?" : "Remove user?"}
         message={
           toRemove
-            ? `Remove ${toRemove.email}? They will lose access immediately.`
+            ? toRemove.pending
+              ? `${toRemove.email} will no longer be able to join.`
+              : `Remove ${toRemove.email}? They will lose access immediately.`
             : ""
         }
-        confirmLabel="Remove"
+        confirmLabel={toRemove?.pending ? "Withdraw" : "Remove"}
         onConfirm={confirmRemove}
         onClose={() => setToRemove(null)}
       />
