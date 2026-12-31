@@ -9,6 +9,11 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      workbox: {
+        // Patients' booking pages always load from the network: a device with an
+        // older cached app would otherwise open that app instead of the link.
+        navigateFallbackDenylist: [/^\/book(\/|$)/],
+      },
       manifest: {
         name: "Grace Medica",
         short_name: "Grace Medica",

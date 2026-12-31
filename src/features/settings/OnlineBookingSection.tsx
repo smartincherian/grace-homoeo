@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Alert,
   Box,
@@ -51,6 +52,8 @@ export default function OnlineBookingSection({
   const query = useOnlineBooking(clinicId);
   const schedule = useSchedule(clinicId).data;
   const save = useSaveOnlineBooking(clinicId);
+  // Switched on but not answered yet: nothing is saved until an option is chosen.
+  const [asking, setAsking] = useState(false);
   const s = query.data;
 
   if (!s) {
@@ -62,6 +65,7 @@ export default function OnlineBookingSection({
   }
 
   const hours = !!schedule && hasHours(schedule);
+  const on = s.enabled || asking;
   const url = bookingPageUrl(clinicId);
   const commit = (enabled: boolean, confirmMode: ConfirmMode, done: string) =>
     save.mutate(
@@ -71,6 +75,15 @@ export default function OnlineBookingSection({
         onError: () => showToast("Could not save. Please try again.", "error"),
       },
     );
+  const toggle = (next: boolean) => {
+    if (s.confirmMode && next !== s.enabled) {
+      commit(
+        next,
+        s.confirmMode,
+        next ? "Online booking is on" : "Online booking is off",
+      );
+    } else setAsking(next);
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -86,70 +99,64 @@ export default function OnlineBookingSection({
         Share a link and patients can book a free time themselves, without
         signing in.
       </Typography>
-      <FormControl disabled={save.isPending}>
-        <FormLabel
-          id="online-confirm"
-          sx={{ fontWeight: 700, color: TOKENS.ink, mb: 0.5 }}
-        >
-          When a patient books online, what should happen?
-        </FormLabel>
-        <RadioGroup
-          aria-labelledby="online-confirm"
-          value={s.confirmMode ?? ""}
-          onChange={(_, v) =>
-            commit(s.enabled, v as ConfirmMode, "Online booking updated")
-          }
-        >
-          {CHOICES.map((c) => (
-            <FormControlLabel
-              key={c.value}
-              value={c.value}
-              control={<Radio />}
-              sx={{ alignItems: "flex-start", mt: 1, mr: 0 }}
-              label={
-                <Box sx={{ pt: 1 }}>
-                  <Typography sx={{ fontWeight: 600 }}>{c.title}</Typography>
-                  <Typography sx={{ fontSize: 13, color: TOKENS.muted }}>
-                    {c.detail}
-                  </Typography>
-                </Box>
-              }
-            />
-          ))}
-        </RadioGroup>
-      </FormControl>
-      <Box sx={{ mt: 2 }}>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={s.enabled}
-              disabled={
-                save.isPending || !s.confirmMode || (!hours && !s.enabled)
-              }
-              onChange={(e) =>
-                s.confirmMode &&
-                commit(
-                  e.target.checked,
-                  s.confirmMode,
-                  e.target.checked
-                    ? "Online booking is on"
-                    : "Online booking is off",
-                )
-              }
-            />
-          }
-          label="Let patients book online"
-        />
-        {!s.confirmMode ? (
-          <Typography sx={{ fontSize: 13, color: TOKENS.muted }}>
-            Choose an answer above to switch this on.
-          </Typography>
-        ) : !hours && schedule ? (
-          <Alert severity="info">
-            Set your clinic hours first, so patients see your free times.
-          </Alert>
-        ) : null}
-      </Box>
+      <FormControlLabel
+        control={
+          <Switch
+            checked={on}
+            disabled={save.isPending || (!hours && !on)}
+            onChange={(e) => toggle(e.target.checked)}
+          />
+        }
+        label="Let patients book online"
+      />
+      {!hours && schedule && !on && (
+        <Alert severity="info">
+          Set your clinic hours first, so patients see your free times.
+        </Alert>
+      )}
+      {on && (
+        <FormControl disabled={save.isPending} sx={{ mt: 2, display: "flex" }}>
+          <FormLabel
+            id="online-confirm"
+            sx={{ fontWeight: 700, color: TOKENS.ink, mb: 0.5 }}
+          >
+            When a patient books online, what should happen?
+          </FormLabel>
+          <RadioGroup
+            aria-labelledby="online-confirm"
+            value={s.confirmMode ?? ""}
+            onChange={(_, v) =>
+              commit(
+                true,
+                v as ConfirmMode,
+                s.enabled ? "Online booking updated" : "Online booking is on",
+              )
+            }
+          >
+            {CHOICES.map((c) => (
+              <FormControlLabel
+                key={c.value}
+                value={c.value}
+                control={<Radio />}
+                sx={{ alignItems: "flex-start", mt: 1, mr: 0 }}
+                label={
+                  <Box sx={{ pt: 1 }}>
+                    <Typography sx={{ fontWeight: 600 }}>{c.title}</Typography>
+                    <Typography sx={{ fontSize: 13, color: TOKENS.muted }}>
+                      {c.detail}
+                    </Typography>
+                  </Box>
+                }
+              />
+            ))}
+          </RadioGroup>
+        </FormControl>
+      )}
+      {on && !s.confirmMode && (
+        <Typography sx={{ mt: 1, fontSize: 13, color: TOKENS.muted }}>
+          Choose one to open online booking.
+        </Typography>
+      )}
       {s.enabled && (
         <Box sx={{ mt: 1.5 }}>
           <Typography
