@@ -32,5 +32,8 @@ vite.config.d.ts
 # Firebase deploy cache
 .firebase/
 
+# Emulator-only function secrets
+.secret.local
+
 # Superpowers brainstorming visual companion
 .superpowers/
