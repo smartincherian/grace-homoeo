@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert,
   Box,
   Button,
-  Chip,
+  ButtonBase,
   IconButton,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import {
@@ -29,6 +30,7 @@ import {
   holidayOn,
   slotsForDay,
   useSchedule,
+  type Weekday,
 } from "../../lib/schedule";
 import {
   useDayAppointments,
@@ -50,22 +52,36 @@ import { useMembership } from "../auth/AuthGuard";
 import { useAuth } from "../auth/useAuth";
 import { useClinicPath } from "../auth/useClinicPath";
 import QueryStates from "../../components/QueryStates";
-import ListCard from "../../components/ListCard";
 import RowMenu, { type RowAction } from "../../components/RowMenu";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../components/useToast";
 import { useSetPageTitle } from "../../components/PageChrome";
 import { PageHeader } from "../../components/PageLayout";
 import { TOKENS } from "../../theme/theme";
+import { useNow } from "../../lib/useNow";
 
-const STATUS_CHIP: Record<
+/** Slot card colours: booked white, arrived accent, done green. */
+const STATUS_STYLE: Record<
   AppointmentStatus,
-  { label: string; color: "primary" | "warning" | "success" }
+  { label: string; bg: string; border: string; fg: string }
 > = {
-  booked: { label: "Booked", color: "primary" },
-  arrived: { label: "Arrived", color: "warning" },
-  done: { label: "Done", color: "success" },
+  booked: {
+    label: "Booked",
+    bg: TOKENS.white,
+    border: TOKENS.line,
+    fg: TOKENS.ink2,
+  },
+  arrived: {
+    label: "Arrived",
+    bg: TOKENS.blue50,
+    border: TOKENS.blue200,
+    fg: TOKENS.blue700,
+  },
+  done: { label: "Done", bg: TOKENS.okBg, border: "#c8ecd9", fg: TOKENS.ok },
 };
+const WEEK: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const short = (ms: number, tz: string, opts: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { ...opts, timeZone: tz }).format(ms);
 
 type Closing = { appointment: Appointment; status: "cancelled" | "no-show" };
 
@@ -73,16 +89,6 @@ const weekdayName = (ms: number, tz: string) =>
   new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: tz }).format(
     ms,
   );
-
-/** Re-renders every minute so slots that end drop off an open day view. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
-}
 
 export default function BookingsPage() {
   const { clinicSlug = "" } = useParams<{ clinicSlug: string }>();
@@ -93,6 +99,7 @@ export default function BookingsPage() {
   const { user } = useAuth();
   const owner = canManageClinic(useMembership(), clinicSlug);
   const tz = useClinicTimeZone(clinicSlug);
+  // Re-renders every minute so slots that end drop off an open day view.
   const now = useNow();
   const today = dayStartInZone(now, tz);
 
@@ -252,14 +259,81 @@ export default function BookingsPage() {
     </Stack>
   );
 
+  const monday = addDaysInZone(
+    dayStart,
+    -WEEK.indexOf(weekdayKeyOf(dayStart, tz)),
+    tz,
+  );
+  const week = WEEK.map((_, i) => addDaysInZone(monday, i, tz));
+  const closedOn = (ms: number) =>
+    !!s && (!!holidayOn(ms, s) || s.weekly[weekdayKeyOf(ms, tz)].length === 0);
+  const weekStrip = (
+    <Box
+      role="group"
+      aria-label="Pick a day this week"
+      sx={{
+        display: "grid",
+        gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+        gap: { xs: 0.75, md: 1.25 },
+        mb: 2.5,
+        maxWidth: 760,
+      }}
+    >
+      {week.map((ms) => {
+        const on = ms === dayStart;
+        const off = closedOn(ms);
+        const tag = ms === today ? "Today" : off ? "Off" : "\u00a0";
+        return (
+          <ButtonBase
+            key={ms}
+            aria-pressed={on}
+            aria-label={`${weekdayName(ms, tz)}, ${formatZonedDate(ms, tz)}`}
+            onClick={() => goTo(ms)}
+            sx={{
+              height: { xs: 70, md: 76 },
+              borderRadius: "16px",
+              border: `1px solid ${on ? TOKENS.blue : TOKENS.line}`,
+              bgcolor: on ? TOKENS.blue : off ? TOKENS.chip : TOKENS.white,
+              color: on ? TOKENS.white : off ? TOKENS.muted : TOKENS.ink,
+              display: "flex",
+              flexDirection: "column",
+              gap: 0.5,
+              "&:hover": { borderColor: TOKENS.blue200 },
+              "&:focus-visible": {
+                outline: `2px solid ${TOKENS.blue}`,
+                outlineOffset: 2,
+              },
+            }}
+          >
+            <Box
+              component="span"
+              sx={{ fontSize: 11, fontWeight: 700, opacity: 0.85 }}
+            >
+              {short(ms, tz, { weekday: "short" })}
+            </Box>
+            <Box
+              component="span"
+              sx={{ fontSize: 18, fontWeight: 800, lineHeight: 1 }}
+            >
+              {short(ms, tz, { day: "numeric" })}
+            </Box>
+            <Box component="span" sx={{ fontSize: 10, fontWeight: 700 }}>
+              {tag}
+            </Box>
+          </ButtonBase>
+        );
+      })}
+    </Box>
+  );
+
   const timeCell = (r: DayRow) => (
     <Box
       sx={{
-        width: 72,
-        flex: "none",
         fontWeight: 700,
-        fontSize: 14,
-        color: TOKENS.blue700,
+        fontSize: 13,
+        color: TOKENS.ink2,
+        fontVariantNumeric: "tabular-nums",
+        pt: 2,
       }}
     >
       {formatZonedTime(r.start, tz)}
@@ -306,86 +380,149 @@ export default function BookingsPage() {
           </Stack>
         }
       />
+      {weekStrip}
       {banners}
       <QueryStates
         status={status}
         isEmpty={rows.length === 0}
         emptyMessage="No open slots on this day"
       >
-        {rows.map((r) => {
-          const a = r.appointment;
-          return (
-            <Box key={r.start}>
-              {a ? (
-                <ListCard
-                  avatar={timeCell(r)}
-                  primary={
-                    a.serialNo !== null
-                      ? `${a.patientName} #${a.serialNo}`
-                      : a.patientName
-                  }
-                  secondary={
-                    <Stack component="span" spacing={0.25}>
-                      {a.phone && <span>{a.phone}</span>}
-                      {a.note && <span>{a.note}</span>}
-                    </Stack>
-                  }
-                  trailing={
-                    <Chip
-                      size="small"
-                      color={STATUS_CHIP[a.status].color}
-                      label={STATUS_CHIP[a.status].label}
-                    />
-                  }
-                  menu={
-                    actionsFor(a).length > 0 && (
-                      <RowMenu label={a.patientName} actions={actionsFor(a)} />
-                    )
-                  }
-                />
-              ) : (
-                <ListCard
-                  avatar={timeCell(r)}
-                  primary={
+        <Box
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 1,
+            maxWidth: 760,
+          }}
+        >
+          {rows.map((r) => {
+            const a = r.appointment;
+            const st = a ? STATUS_STYLE[a.status] : null;
+            const actions = a ? actionsFor(a) : [];
+            return (
+              <Box
+                key={r.start}
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "64px minmax(0, 1fr)",
+                    md: "80px minmax(0, 1fr)",
+                  },
+                  columnGap: 1.25,
+                }}
+              >
+                {timeCell(r)}
+                {a && st ? (
+                  <Box
+                    sx={{
+                      minHeight: 56,
+                      borderRadius: "14px",
+                      bgcolor: st.bg,
+                      border: `1px solid ${st.border}`,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1,
+                      pl: 1.75,
+                      pr: 0.75,
+                      py: 1,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography noWrap sx={{ fontSize: 14, fontWeight: 700 }}>
+                        {a.serialNo !== null
+                          ? `${a.patientName} #${a.serialNo}`
+                          : a.patientName}
+                      </Typography>
+                      <Stack
+                        component="span"
+                        spacing={0.25}
+                        sx={{ fontSize: 12, color: "text.secondary" }}
+                      >
+                        {a.phone && <span>{a.phone}</span>}
+                        {a.note && <span>{a.note}</span>}
+                      </Stack>
+                    </Box>
+                    <Box
+                      component="span"
+                      sx={{
+                        fontSize: 11,
+                        fontWeight: 800,
+                        letterSpacing: "0.04em",
+                        textTransform: "uppercase",
+                        color: st.fg,
+                        flex: "none",
+                      }}
+                    >
+                      {st.label}
+                    </Box>
+                    {actions.length > 0 ? (
+                      <RowMenu label={a.patientName} actions={actions} />
+                    ) : (
+                      <Box sx={{ width: 8 }} />
+                    )}
+                  </Box>
+                ) : (
+                  <Box
+                    sx={{
+                      minHeight: 56,
+                      borderRadius: "14px",
+                      border: `1.5px dashed ${TOKENS.line}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 1,
+                      pl: 1.75,
+                      pr: 0.75,
+                    }}
+                  >
                     <Typography
                       component="span"
-                      sx={{ color: "text.secondary", fontWeight: 500 }}
+                      sx={{
+                        color: "text.secondary",
+                        fontSize: 14,
+                        fontWeight: 500,
+                      }}
                     >
                       Free
                     </Typography>
-                  }
-                  trailing={
-                    // Holiday or off-grid rows kept for their history aren't bookable.
-                    r.isSlot &&
-                    r.end > now && (
-                      <Button
-                        size="small"
-                        variant="contained"
-                        onClick={() => setBooking(r)}
-                      >
-                        Book
-                      </Button>
-                    )
-                  }
-                />
-              )}
-              {r.history.map((h) => (
-                <Typography
-                  key={`${h.start}_${h.createdAt}`}
-                  sx={{
-                    fontSize: 13,
-                    color: "text.disabled",
-                    ml: "88px",
-                    mt: -0.5,
-                    mb: 1,
-                  }}
-                >
-                  {`${h.status === "cancelled" ? "Cancelled" : "No-show"} · ${h.patientName}`}
-                </Typography>
-              ))}
-            </Box>
-          );
-        })}
+                    {
+                      // Holiday or off-grid rows kept for their history aren't bookable.
+                      r.isSlot && r.end > now && (
+                        <Button
+                          size="small"
+                          startIcon={<AddIcon />}
+                          onClick={() => setBooking(r)}
+                          sx={{
+                            minHeight: 40,
+                            color: TOKENS.blue700,
+                            fontWeight: 700,
+                            "&:hover": { bgcolor: TOKENS.blue50 },
+                          }}
+                        >
+                          Book
+                        </Button>
+                      )
+                    }
+                  </Box>
+                )}
+                {r.history.map((h) => (
+                  <Typography
+                    key={`${h.start}_${h.createdAt}`}
+                    sx={{
+                      gridColumn: 2,
+                      fontSize: 12,
+                      color: "text.secondary",
+                      pl: 1.75,
+                      pt: 0.5,
+                    }}
+                  >
+                    {`${h.status === "cancelled" ? "Cancelled" : "No-show"} · ${h.patientName}`}
+                  </Typography>
+                ))}
+              </Box>
+            );
+          })}
+        </Box>
       </QueryStates>
       {booking && (
         <BookDialog

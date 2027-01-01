@@ -7,10 +7,8 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { getDoc } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
 import { z } from "zod";
 import { clinicDoc } from "./clinic";
-import { functions } from "./firebase";
 import { notifyWriteDenied } from "./writeDenied";
 
 export const aiStatusSchema = z.preprocess(
@@ -36,6 +34,15 @@ export const patientSummarySchema = z.object({
   lastConsultationAt: z.number().nullable(),
 });
 export type PatientSummary = z.infer<typeof patientSummarySchema>;
+
+/** Calls a callable function, loading the Functions SDK on first use. */
+async function callFunction(name: string, data: unknown): Promise<unknown> {
+  const [{ httpsCallable }, { functions }] = await Promise.all([
+    import("firebase/functions"),
+    import("./functionsClient"),
+  ]);
+  return (await httpsCallable(functions, name)(data)).data;
+}
 
 const GENERIC = "Something went wrong, try again.";
 
@@ -65,7 +72,9 @@ export function useAiStatus(
   return useQuery({
     queryKey: ["aiStatus", clinicId],
     queryFn: async () => {
-      const snap = await getDoc(clinicDoc("settings", "ai", clinicId as string));
+      const snap = await getDoc(
+        clinicDoc("settings", "ai", clinicId as string),
+      );
       return aiStatusSchema.parse(snap.exists() ? snap.data() : undefined);
     },
     enabled: !!clinicId,
@@ -82,8 +91,9 @@ export function useSaveAiKey(
     // Read the outcome from the callbacks passed to `mutate`.
     gcTime: 0,
     mutationFn: async (apiKey: string) => {
-      const res = await httpsCallable(functions, "saveAiKey")({ clinicId, apiKey });
-      return aiStatusSchema.parse(res.data);
+      return aiStatusSchema.parse(
+        await callFunction("saveAiKey", { clinicId, apiKey }),
+      );
     },
     onSuccess: (s) => qc.setQueryData(["aiStatus", clinicId], s),
     onError: notifyIfTrialEnded,
@@ -101,8 +111,9 @@ export function useRemoveAiKey(
   const qc = useQueryClient();
   return useMutation<AiStatus, Error, void>({
     mutationFn: async () => {
-      const res = await httpsCallable(functions, "removeAiKey")({ clinicId });
-      return aiStatusSchema.parse(res.data);
+      return aiStatusSchema.parse(
+        await callFunction("removeAiKey", { clinicId }),
+      );
     },
     onSuccess: (s) => qc.setQueryData(["aiStatus", clinicId], s),
     onError: notifyIfTrialEnded,
@@ -132,13 +143,12 @@ export function useSummarizePatient(
   const qc = useQueryClient();
   return useMutation<PatientSummary, Error, void>({
     mutationFn: async () => {
-      const res = await httpsCallable(
-        functions,
-        "summarizePatient",
-      )({ clinicId, patientId });
-      return patientSummarySchema.parse(res.data);
+      return patientSummarySchema.parse(
+        await callFunction("summarizePatient", { clinicId, patientId }),
+      );
     },
-    onSuccess: (s) => qc.setQueryData(["patientSummary", clinicId, patientId], s),
+    onSuccess: (s) =>
+      qc.setQueryData(["patientSummary", clinicId, patientId], s),
     onError: (err) => {
       notifyIfTrialEnded(err);
       const reason = (err as { details?: { reason?: string } } | null)?.details

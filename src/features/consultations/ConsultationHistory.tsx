@@ -19,7 +19,7 @@ import dayjs from "dayjs";
 import type { LsmcRow } from "./caseRecordSchema";
 import LsmcSummary from "./LsmcSummary";
 import { clinicFeatures, type ClinicFeatures } from "../../lib/clinicType";
-import { CARD_SX, PILL_SX, TOKENS } from "../../theme/theme";
+import { CAPTION_SX, CARD_SX, ROW_LINE, TOKENS } from "../../theme/theme";
 import { useClinicPath } from "../auth/useClinicPath";
 
 interface Props {
@@ -56,12 +56,22 @@ export default function ConsultationHistory({
     <>
       <Box
         component="ul"
-        sx={{ listStyle: "none", m: 0, p: 0, display: "flex", flexDirection: "column", gap: 1.75 }}
+        sx={{
+          ...CARD_SX,
+          listStyle: "none",
+          m: 0,
+          px: { xs: 1, sm: 1.5 },
+          py: 0.5,
+        }}
       >
         {consultations.map((c, i) => {
           const latest = i === 0;
           return (
-            <Box component="li" key={c.id}>
+            <Box
+              component="li"
+              key={c.id}
+              sx={{ borderTop: i ? ROW_LINE : "none" }}
+            >
               <Box
                 role="button"
                 tabIndex={0}
@@ -73,62 +83,110 @@ export default function ConsultationHistory({
                   }
                 }}
                 sx={{
-                  ...CARD_SX,
-                  p: { xs: 2, sm: "20px 22px" },
+                  px: { xs: 1, sm: 1.5 },
+                  py: 2.25,
+                  my: 0.5,
+                  borderRadius: "14px",
                   display: "grid",
-                  gridTemplateColumns: { xs: "56px 1fr", sm: "72px 1fr" },
-                  gap: { xs: 1.75, sm: 2.5 },
+                  gridTemplateColumns: { xs: "52px 1fr", sm: "76px 1fr" },
+                  gap: { xs: 1.5, sm: 2.25 },
                   cursor: "pointer",
-                  transition: "border-color .15s",
-                  "&:hover": { borderColor: TOKENS.blue200 },
-                  "&:focus-visible": { outline: `2px solid ${TOKENS.blue}`, outlineOffset: 2 },
+                  transition: "background-color .15s",
+                  "&:hover": { bgcolor: TOKENS.ground },
+                  "&:focus-visible": {
+                    outline: `2px solid ${TOKENS.blue}`,
+                    outlineOffset: 2,
+                  },
                 }}
               >
-                <Box
-                  sx={{
-                    height: { xs: 56, sm: 72 },
-                    borderRadius: "16px",
-                    bgcolor: latest ? TOKENS.blue : TOKENS.ground,
-                    color: latest ? TOKENS.white : TOKENS.ink,
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Typography sx={{ fontSize: { xs: 20, sm: 24 }, fontWeight: 800, lineHeight: 1 }}>
-                    {dayjs(c.date).format("D")}
-                  </Typography>
-                  <Typography sx={{ fontSize: 12, fontWeight: 600 }}>
-                    {dayjs(c.date).format("MMM")}
-                  </Typography>
-                </Box>
-                <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, minWidth: 0 }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                    <Typography sx={{ fontSize: 12, fontWeight: 700, color: "text.secondary" }}>
-                      {dayjs(c.date).format("YYYY")} · {daysAgoLabel(c.date)}
-                    </Typography>
-                    {c.diagnosis && (
-                      <Box component="span" sx={{ ...PILL_SX, bgcolor: TOKENS.ground, py: 0.375 }}>
-                        {c.diagnosis}
-                      </Box>
-                    )}
-                  </Box>
+                <Box>
                   <Typography
                     sx={{
-                      fontSize: { xs: 15, sm: 16 },
-                      lineHeight: 1.5,
-                      fontWeight: 500,
-                      whiteSpace: "pre-wrap",
-                      color: c.complaint ? "text.primary" : "text.disabled",
+                      fontSize: { xs: 22, sm: 26 },
+                      fontWeight: 800,
+                      lineHeight: 1.1,
+                      color: latest ? TOKENS.blue700 : TOKENS.ink,
                     }}
                   >
-                    {c.complaint || "No complaint recorded"}
+                    {dayjs(c.date).format("D")}
                   </Typography>
+                  <Typography
+                    sx={{
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: "text.secondary",
+                    }}
+                  >
+                    {dayjs(c.date).format("MMM YYYY")}
+                  </Typography>
+                </Box>
+                <Box
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1.25,
+                    minWidth: 0,
+                  }}
+                >
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      justifyContent: "space-between",
+                      gap: 1.25,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <Typography
+                      sx={{
+                        fontSize: { xs: 15, sm: 16 },
+                        lineHeight: 1.45,
+                        fontWeight: 700,
+                        whiteSpace: "pre-wrap",
+                        minWidth: 0,
+                        color: c.complaint ? "text.primary" : "text.disabled",
+                      }}
+                    >
+                      {c.complaint || "No complaint recorded"}
+                    </Typography>
+                    <Typography
+                      sx={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: "text.secondary",
+                        flex: "none",
+                      }}
+                    >
+                      {daysAgoLabel(c.date)}
+                    </Typography>
+                  </Box>
+                  {c.diagnosis && (
+                    <Box>
+                      <Typography sx={CAPTION_SX}>Diagnosis</Typography>
+                      <Typography sx={{ fontSize: 14 }}>
+                        {c.diagnosis}
+                      </Typography>
+                    </Box>
+                  )}
                   <LsmcSummary rows={lsmcByVisit.get(c.id) ?? []} />
                   {c.remedy && (
-                    <Box sx={{ alignSelf: "flex-start", px: 1.5, py: 1, borderRadius: "12px", bgcolor: TOKENS.blue50 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: 14, color: TOKENS.blue700, whiteSpace: "pre-wrap" }}>
+                    <Box
+                      sx={{
+                        alignSelf: "flex-start",
+                        px: 1.5,
+                        py: 1,
+                        borderRadius: "12px",
+                        bgcolor: TOKENS.blue50,
+                      }}
+                    >
+                      <Typography
+                        sx={{
+                          fontWeight: 700,
+                          fontSize: 14,
+                          color: TOKENS.blue700,
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
                         {c.remedy}
                       </Typography>
                     </Box>
@@ -192,7 +250,9 @@ export default function ConsultationHistory({
                   startIcon={<EditIcon />}
                   variant="outlined"
                   component={Link}
-                  to={cp(`/patients/${patientId}/consultations/${open.id}/edit`)}
+                  to={cp(
+                    `/patients/${patientId}/consultations/${open.id}/edit`,
+                  )}
                 >
                   Edit
                 </Button>

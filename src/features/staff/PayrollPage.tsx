@@ -18,8 +18,7 @@ import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../components/useToast";
 import { useSetPageTitle } from "../../components/PageChrome";
 import { PageHeader } from "../../components/PageLayout";
-
-const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+import { inr } from "../../lib/money";
 
 export default function PayrollPage() {
   const { clinicSlug } = useParams<{ clinicSlug: string }>();

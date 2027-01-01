@@ -1,8 +1,8 @@
 import { createTheme, type Theme } from "@mui/material/styles";
 import { DEFAULT_BRAND, brandCssVars, derivePalette } from "./brand";
 
-// Design tokens from the Claude Design mockups: soft grey ground, white
-// rounded cards with hairline borders, one bright blue accent.
+// Design tokens from the "Grace Medica — Clinic App" design: deep-navy shell,
+// white 20px cards on a cool grey ground, one accent (the clinic's colour).
 export const TOKENS = {
   blue: "var(--brand)",
   blueHover: "var(--brand-hover)",
@@ -10,11 +10,20 @@ export const TOKENS = {
   blue100: "var(--brand-100)",
   blue200: "var(--brand-200)",
   blue700: "var(--brand-700)",
-  ink: "#141a2e",
+  ink: "#10162b",
+  ink2: "#3b4463",
   muted: "#5b6480",
   faint: "#8a92a8",
-  line: "#e6e9f2",
-  ground: "#f5f7fc",
+  line: "#e3e7f1",
+  rowLine: "#eef1f7",
+  ground: "#f4f6fb",
+  chip: "#eef1f7",
+  /** Navy shell: sidebar, dark feature cards. Text on it is white / navyText. */
+  navy: "#0f1630",
+  navy2: "#1a2342",
+  navy3: "#2a3354",
+  navyText: "#c9d0e4",
+  navyMuted: "#9aa3bf",
   white: "#ffffff",
   warnBg: "#fff3df",
   warn: "#8a5300",
@@ -25,6 +34,8 @@ export const TOKENS = {
 } as const;
 
 export const LINE = `1px solid ${TOKENS.line}`;
+export const FONT =
+  "'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif";
 export const BLUE_SHADOW = "0 6px 16px rgba(var(--brand-rgb), .28)";
 export const GRADIENT =
   "linear-gradient(160deg, var(--brand), var(--brand-300))";
@@ -35,6 +46,16 @@ export const CARD_SX = {
   border: LINE,
   borderRadius: "20px",
 } as const;
+
+/** Dark navy feature card (AI summary, balance, scripture). */
+export const NAVY_CARD_SX = {
+  bgcolor: TOKENS.navy,
+  color: TOKENS.white,
+  borderRadius: "20px",
+} as const;
+
+/** Thin divider between list rows inside a card. */
+export const ROW_LINE = `1px solid ${TOKENS.rowLine}`;
 
 /** Small muted caption above a value or a block. */
 export const CAPTION_SX = {
@@ -113,7 +134,7 @@ export function buildTheme(hex: string = DEFAULT_BRAND): Theme {
     },
     shape: { borderRadius: 14 },
     typography: {
-      fontFamily: "'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif",
+      fontFamily: FONT,
       fontSize: 14,
       h1: { ...HEADING, fontSize: 30 },
       h2: { ...HEADING, fontSize: 26 },
@@ -214,9 +235,9 @@ export function buildTheme(hex: string = DEFAULT_BRAND): Theme {
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
-            borderRadius: 12,
-            backgroundColor: TOKENS.ground,
-            "& .MuiOutlinedInput-notchedOutline": { borderColor: TOKENS.line },
+            borderRadius: 13,
+            backgroundColor: TOKENS.white,
+            "& .MuiOutlinedInput-notchedOutline": { borderColor: "#dfe4ee" },
             "&:hover .MuiOutlinedInput-notchedOutline": {
               borderColor: TOKENS.blue200,
             },
@@ -233,7 +254,10 @@ export function buildTheme(hex: string = DEFAULT_BRAND): Theme {
       },
       MuiInputLabel: {
         styleOverrides: {
-          root: { "&.Mui-focused": { color: TOKENS.blue700 } },
+          root: {
+            fontWeight: 600,
+            "&.Mui-focused": { color: TOKENS.blue700 },
+          },
         },
       },
       MuiChip: {
@@ -291,7 +315,7 @@ export function buildTheme(hex: string = DEFAULT_BRAND): Theme {
       },
       MuiBottomNavigation: {
         styleOverrides: {
-          root: { backgroundColor: TOKENS.white, borderTop: LINE, height: 64 },
+          root: { backgroundColor: TOKENS.white, borderTop: LINE, height: 68 },
         },
       },
       MuiBottomNavigationAction: {
@@ -299,16 +323,19 @@ export function buildTheme(hex: string = DEFAULT_BRAND): Theme {
           root: {
             color: TOKENS.muted,
             "&.Mui-selected": { color: TOKENS.blue700 },
-            "&.Mui-selected .MuiSvgIcon-root": {
-              backgroundColor: TOKENS.blue50,
+            "& .MuiSvgIcon-root": {
               borderRadius: 99,
-              padding: "2px 10px",
+              padding: "4px 14px",
               boxSizing: "content-box",
+              marginBottom: 2,
+            },
+            "&.Mui-selected .MuiSvgIcon-root": {
+              backgroundColor: TOKENS.blue100,
             },
           },
           label: {
-            fontWeight: 600,
-            "&.Mui-selected": { fontSize: 12, fontWeight: 700 },
+            fontWeight: 700,
+            "&.Mui-selected": { fontWeight: 700 },
           },
         },
       },

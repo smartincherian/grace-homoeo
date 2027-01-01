@@ -1,5 +1,5 @@
 // src/features/patients/PatientListPage.tsx
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   Button,
@@ -18,6 +18,8 @@ import type { Patient } from "./patientSchema";
 import PatientPreview from "./PatientPreview";
 import QueryStates from "../../components/QueryStates";
 import TodayAppointments from "../../components/TodayAppointments";
+import TodayOverview from "../../components/TodayOverview";
+import { useAuth } from "../auth/useAuth";
 import AddButton from "../../components/AddButton";
 import AvatarTile from "../../components/AvatarTile";
 import { PageHeader } from "../../components/PageLayout";
@@ -34,6 +36,9 @@ const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement &&
   (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
 
+const greeting = (hour: number) =>
+  hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+
 // Patient · Age · Place · Last visit
 const COLUMNS = "1.9fr 70px 1fr 1fr";
 
@@ -44,11 +49,15 @@ export default function PatientListPage() {
   const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
   const { status, data } = usePatients();
   const [search, setSearch] = useState("");
+  // The input updates at once; filtering a long list follows when idle.
+  const deferredSearch = useDeferredValue(search);
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const { clinicSlug } = useParams();
+  const { user } = useAuth();
+  const firstName = user?.displayName?.trim().split(/\s+/)[0];
 
   const counts = useMemo(() => {
     const list = data ?? [];
@@ -64,7 +73,7 @@ export default function PatientListPage() {
   }, [data]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase().replace(/^#/, "");
+    const q = deferredSearch.trim().toLowerCase().replace(/^#/, "");
     let list = data ?? [];
     if (filter === "today")
       list = list.filter((p) => (p.lastVisitAt ?? 0) >= counts.todayMs);
@@ -78,7 +87,7 @@ export default function PatientListPage() {
         p.place.toLowerCase().includes(q) ||
         String(p.serialNo) === q,
     );
-  }, [data, search, filter, counts]);
+  }, [data, deferredSearch, filter, counts]);
 
   const selected: Patient | undefined =
     filtered.find((p) => p.id === selectedId) ?? filtered[0];
@@ -283,30 +292,76 @@ export default function PatientListPage() {
     </Box>
   );
 
+  const addButton = isDesktop && (
+    <Button
+      variant="contained"
+      component={Link}
+      to={cp("/patients/new")}
+      startIcon={<AddIcon />}
+      sx={{ height: 48, flex: "none", px: 2.5, fontSize: 15 }}
+    >
+      Add patient
+    </Button>
+  );
+
   return (
     <Box>
-      <PageHeader
-        title="Patients"
-        subtitle={`${counts.all} registered · sorted by last visit`}
-        actions={
-          <>
-            {searchBox}
-            {isDesktop && (
-              <Button
-                variant="contained"
-                component={Link}
-                to={cp("/patients/new")}
-                startIcon={<AddIcon />}
-                sx={{ height: 46, flex: "none" }}
+      {isDesktop && clinicSlug ? (
+        <>
+          <Box
+            component="header"
+            sx={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "flex-end",
+              justifyContent: "space-between",
+              gap: 2.5,
+              mb: 3.25,
+            }}
+          >
+            <Box>
+              <Typography
+                sx={{ fontSize: 14, fontWeight: 600, color: "text.secondary" }}
               >
-                Add patient
-              </Button>
-            )}
-          </>
-        }
-      />
-
-      {clinicSlug && <TodayAppointments clinicId={clinicSlug} />}
+                {dayjs().format("dddd, D MMMM")}
+              </Typography>
+              <Typography variant="h1" sx={{ fontSize: 34, mt: 0.75 }}>
+                {greeting(dayjs().hour())}
+                {firstName ? `, ${firstName}` : ""}
+              </Typography>
+            </Box>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+              {searchBox}
+              {addButton}
+            </Box>
+          </Box>
+          <TodayOverview clinicId={clinicSlug} patients={data ?? []} />
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "baseline",
+              gap: 1.5,
+              mb: 1.75,
+            }}
+          >
+            <Typography component="h2" sx={{ fontSize: 22, fontWeight: 800 }}>
+              Patients
+            </Typography>
+            <Typography sx={{ fontSize: 14, color: "text.secondary" }}>
+              {counts.all} registered · sorted by last visit
+            </Typography>
+          </Box>
+        </>
+      ) : (
+        <>
+          <PageHeader
+            title="Patients"
+            subtitle={`${counts.all} registered · sorted by last visit`}
+            actions={searchBox}
+          />
+          {clinicSlug && <TodayAppointments clinicId={clinicSlug} />}
+        </>
+      )}
 
       <Box
         role="group"

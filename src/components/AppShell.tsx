@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { Suspense, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Box,
   BottomNavigation,
@@ -18,6 +18,7 @@ import Inventory2Icon from "@mui/icons-material/Inventory2Outlined";
 import PaidIcon from "@mui/icons-material/CreditCardOutlined";
 import BadgeIcon from "@mui/icons-material/BadgeOutlined";
 import CalculateIcon from "@mui/icons-material/CalculateOutlined";
+import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBackIosNew";
 import {
   Link,
@@ -37,6 +38,7 @@ import SetPasswordDialog, {
 import { setActiveClinic } from "../lib/clinic";
 import { PageChromeProvider, usePageTitle } from "./PageChrome";
 import BottomDock from "./BottomDock";
+import PageFallback from "./PageFallback";
 import BrandScope from "./BrandScope";
 import TrialBanner from "./TrialBanner";
 import ClinicMark from "./ClinicMark";
@@ -55,7 +57,21 @@ const NAV = [
   { to: "funds", label: "Funds", icon: <PaidIcon /> },
 ];
 const STAFF_NAV = { to: "staff", label: "Staff", icon: <BadgeIcon /> };
-const SIDEBAR_WIDTH = 244;
+const SIDEBAR_WIDTH = 264;
+/** A link in the navy sidebar. */
+const SIDE_LINK_SX = {
+  display: "flex",
+  alignItems: "center",
+  gap: 1.5,
+  px: 1.75,
+  py: 1.5,
+  borderRadius: "12px",
+  fontSize: 15,
+  textDecoration: "none",
+  transition: "background-color .15s, color .15s",
+  "& svg": { fontSize: 20 },
+  "&:focus-visible": { outline: `2px solid ${TOKENS.white}`, outlineOffset: 2 },
+} as const;
 /** Six owner items must fit a 360px phone: drop MUI's 80px min width. */
 const BOTTOM_ACTION_SX = {
   minWidth: 0,
@@ -130,15 +146,20 @@ function ShellInner({
     navigate("/login", { replace: true });
   };
 
-  const avatar = (
+  const roleLabel = superadmin
+    ? "Superadmin"
+    : canManageClinic(membership, clinicSlug)
+      ? "Owner"
+      : "Member";
+  const avatar = (onNavy = false) => (
     <Box
       sx={{
-        width: 32,
-        height: 32,
+        width: onNavy ? 36 : 32,
+        height: onNavy ? 36 : 32,
         flex: "none",
         borderRadius: "50%",
-        bgcolor: TOKENS.blue100,
-        color: TOKENS.blue700,
+        bgcolor: onNavy ? TOKENS.navy3 : TOKENS.blue100,
+        color: onNavy ? TOKENS.white : TOKENS.blue700,
         display: "grid",
         placeItems: "center",
         fontWeight: 700,
@@ -225,35 +246,45 @@ function ShellInner({
             position: "sticky",
             top: 0,
             height: "100vh",
-            bgcolor: TOKENS.white,
-            borderRight: LINE,
-            px: 2,
-            py: 3,
+            overflowY: "auto",
+            bgcolor: TOKENS.navy,
+            color: TOKENS.navyText,
+            px: 2.25,
+            py: 3.5,
             display: "flex",
             flexDirection: "column",
-            gap: 3.5,
+            gap: 4,
           }}
         >
           <Box
             component={Link}
             to={homeHref}
-            sx={{ display: "block", px: 1.5, pt: 0.5, textDecoration: "none" }}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1.5,
+              px: 1,
+              textDecoration: "none",
+              minWidth: 0,
+            }}
           >
-            <Box sx={{ display: "flex", justifyContent: "center" }}>
-              {mark(56, true)}
+            {mark(42, true)}
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                noWrap
+                sx={{ fontSize: 16, fontWeight: 700, color: TOKENS.white }}
+              >
+                {shownName}
+              </Typography>
+              {clinicId && (
+                <Typography
+                  noWrap
+                  sx={{ fontSize: 12, color: TOKENS.navyMuted }}
+                >
+                  Grace Medica
+                </Typography>
+              )}
             </Box>
-            <Typography
-              noWrap
-              sx={{
-                mt: 1,
-                textAlign: "center",
-                fontSize: 15,
-                fontWeight: 800,
-                color: TOKENS.ink,
-              }}
-            >
-              {shownName}
-            </Typography>
           </Box>
           {clinicSlug && (
             <Box
@@ -269,20 +300,13 @@ function ShellInner({
                     to={sectionHref(n.to)}
                     aria-current={active ? "page" : undefined}
                     sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 1.5,
-                      px: 1.5,
-                      py: 1.25,
-                      borderRadius: "12px",
-                      fontSize: 14,
-                      fontWeight: active ? 700 : 500,
-                      color: active ? TOKENS.blue700 : TOKENS.muted,
-                      bgcolor: active ? TOKENS.blue50 : "transparent",
-                      textDecoration: "none",
-                      "& svg": { fontSize: 20 },
+                      ...SIDE_LINK_SX,
+                      fontWeight: active ? 600 : 500,
+                      color: active ? TOKENS.white : TOKENS.navyText,
+                      bgcolor: active ? TOKENS.blue : "transparent",
                       "&:hover": {
-                        bgcolor: active ? TOKENS.blue50 : TOKENS.ground,
+                        bgcolor: active ? TOKENS.blue : TOKENS.navy2,
+                        color: TOKENS.white,
                       },
                     }}
                   >
@@ -293,33 +317,78 @@ function ShellInner({
               })}
             </Box>
           )}
-          <ButtonBase
-            aria-label="account"
-            onClick={openMenu}
+          <Box
             sx={{
               mt: "auto",
-              justifyContent: "flex-start",
-              gap: 1.25,
-              px: 1,
-              py: 0.75,
-              borderRadius: "12px",
-              fontSize: 14,
-              fontWeight: 600,
-              "&:hover": { bgcolor: TOKENS.ground },
+              display: "flex",
+              flexDirection: "column",
+              gap: 0.5,
             }}
           >
-            {avatar}
-            <Box
-              component="span"
+            {canManageClinic(membership, clinicSlug) && (
+              <Box
+                component={Link}
+                to={sectionHref("settings")}
+                aria-current={section === "settings" ? "page" : undefined}
+                sx={{
+                  ...SIDE_LINK_SX,
+                  py: 1.25,
+                  fontSize: 14,
+                  color:
+                    section === "settings" ? TOKENS.white : TOKENS.navyText,
+                  bgcolor:
+                    section === "settings" ? TOKENS.navy2 : "transparent",
+                  "&:hover": { bgcolor: TOKENS.navy2, color: TOKENS.white },
+                }}
+              >
+                <SettingsIcon />
+                Settings
+              </Box>
+            )}
+            <ButtonBase
+              aria-label="account"
+              onClick={openMenu}
               sx={{
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
+                mt: 1,
+                justifyContent: "flex-start",
+                textAlign: "left",
+                gap: 1.5,
+                p: 1.75,
+                borderRadius: "14px",
+                bgcolor: TOKENS.navy2,
+                color: TOKENS.white,
+                "&:hover": { bgcolor: TOKENS.navy3 },
+                "&:focus-visible": {
+                  outline: `2px solid ${TOKENS.white}`,
+                  outlineOffset: 2,
+                },
               }}
             >
-              {userName}
-            </Box>
-          </ButtonBase>
+              {avatar(true)}
+              <Box
+                sx={{ minWidth: 0, display: "flex", flexDirection: "column" }}
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    fontSize: 14,
+                    fontWeight: 600,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {userName}
+                </Box>
+                <Box
+                  component="span"
+                  sx={{ fontSize: 12, color: TOKENS.navyMuted }}
+                >
+                  {roleLabel}
+                </Box>
+              </Box>
+            </ButtonBase>
+          </Box>
           {accountMenu}
           {passwordDialog}
         </Box>
@@ -329,8 +398,8 @@ function ShellInner({
           sx={{
             flex: 1,
             minWidth: 0,
-            px: 4,
-            pt: 3.5,
+            px: { md: 4, lg: 5.5 },
+            pt: 4,
             pb: 1.5,
             display: "flex",
             flexDirection: "column",
@@ -343,56 +412,32 @@ function ShellInner({
               onClick={() => navigate(-1)}
               sx={{
                 alignSelf: "flex-start",
-                gap: 1.25,
+                gap: 0.75,
                 mb: 2.5,
-                height: 40,
-                pl: 0.5,
-                pr: 2,
-                borderRadius: "99px",
-                bgcolor: TOKENS.white,
-                border: LINE,
-                boxShadow: "0 1px 2px rgba(20,26,46,.06)",
+                py: 0.5,
+                pr: 1,
+                borderRadius: "8px",
                 fontSize: 14,
                 fontWeight: 700,
-                color: TOKENS.ink,
-                transition: "background-color .15s, border-color .15s",
-                "& .back-badge": { transition: "transform .15s" },
-                "&:hover": {
-                  bgcolor: TOKENS.blue50,
-                  borderColor: TOKENS.blue200,
-                  "& .back-badge": { transform: "translateX(-2px)" },
-                },
+                color: TOKENS.ink2,
+                "&:hover": { color: TOKENS.ink },
                 "&:focus-visible": {
                   outline: `2px solid ${TOKENS.blue}`,
                   outlineOffset: 2,
                 },
-                "@media (prefers-reduced-motion: reduce)": {
-                  "& .back-badge": { transition: "none" },
-                  "&:hover .back-badge": { transform: "none" },
-                },
               }}
             >
-              <Box
-                className="back-badge"
-                sx={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: "50%",
-                  bgcolor: TOKENS.blue,
-                  color: "#fff",
-                  display: "grid",
-                  placeItems: "center",
-                  boxShadow: "0 3px 8px rgba(var(--brand-rgb), .35)",
-                }}
-              >
-                <ArrowBackIcon sx={{ fontSize: 13 }} />
-              </Box>
+              <ArrowBackIcon sx={{ fontSize: 14 }} />
               Back
             </ButtonBase>
           )}
           <Box sx={{ flex: 1 }}>
             {clinicId && <TrialBanner clinicId={clinicId} />}
-            {children ?? <Outlet />}
+            {children ?? (
+              <Suspense fallback={<PageFallback />}>
+                <Outlet />
+              </Suspense>
+            )}
           </Box>
           <BottomDock showScripture={showScripture} />
         </Box>
@@ -445,7 +490,7 @@ function ShellInner({
           </Typography>
         </Box>
         <IconButton aria-label="account" onClick={openMenu} sx={{ p: 0.5 }}>
-          {avatar}
+          {avatar()}
         </IconButton>
         {accountMenu}
         {passwordDialog}
@@ -464,7 +509,11 @@ function ShellInner({
       >
         <Box sx={{ flex: 1 }}>
           {clinicId && <TrialBanner clinicId={clinicId} />}
-          {children ?? <Outlet />}
+          {children ?? (
+            <Suspense fallback={<PageFallback />}>
+              <Outlet />
+            </Suspense>
+          )}
         </Box>
         <BottomDock showScripture={showScripture} />
       </Box>

@@ -19,13 +19,13 @@ vi.mock("../lib/clinicQueries", () => ({
 import TodayAppointments from "./TodayAppointments";
 
 const at = (h: number, m: number) => Date.UTC(2026, 10, 2, h, m) - 19800000;
-const renderIt = () =>
+const renderIt = (variant?: "strip" | "list") =>
   render(
     <MemoryRouter initialEntries={["/c1/patients"]}>
       <Routes>
         <Route
           path="/:clinicSlug/*"
-          element={<TodayAppointments clinicId="c1" />}
+          element={<TodayAppointments clinicId="c1" variant={variant} />}
         />
       </Routes>
     </MemoryRouter>,
@@ -70,8 +70,8 @@ describe("TodayAppointments", () => {
     renderIt();
     expect(screen.getByText("Today's appointments")).toBeInTheDocument();
     const items = screen.getAllByRole("link", { name: /·/ });
-    expect(items[0]).toHaveTextContent("9:30 AM · Ravi · Booked");
-    expect(items[1]).toHaveTextContent("9:45 AM · Mini · Arrived");
+    expect(items[0]).toHaveAccessibleName("9:30 AM · Ravi · Booked");
+    expect(items[1]).toHaveAccessibleName("9:45 AM · Mini · Arrived");
     expect(items[0]).toHaveAttribute("href", "/c1/bookings");
     expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute(
       "href",
@@ -91,5 +91,45 @@ describe("TodayAppointments", () => {
       expect(container).toBeEmptyDOMElement();
       unmount();
     }
+  });
+
+  it("list variant shows a clear day instead of nothing", () => {
+    state.q = { status: "success", data: [] };
+    useDay.mockImplementation(() => state.q);
+    renderIt("list");
+    expect(screen.getByText("No more appointments today")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open bookings" })).toHaveAttribute(
+      "href",
+      "/c1/bookings",
+    );
+  });
+
+  it("list variant counts who is waiting", () => {
+    state.q = {
+      status: "success",
+      data: [
+        {
+          id: "1",
+          start: at(9, 30),
+          patientName: "Ravi",
+          status: "booked",
+          serialNo: 12,
+          patientId: "p1",
+        },
+        {
+          id: "2",
+          start: at(9, 45),
+          patientName: "Mini",
+          status: "arrived",
+          serialNo: null,
+          phone: "98470",
+        },
+      ],
+    };
+    useDay.mockImplementation(() => state.q);
+    renderIt("list");
+    expect(screen.getByText("2 ahead · 1 waiting")).toBeInTheDocument();
+    expect(screen.getByText("#12")).toBeInTheDocument();
+    expect(screen.getByText("98470 · New")).toBeInTheDocument();
   });
 });

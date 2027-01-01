@@ -25,8 +25,7 @@ import {
   zonedMsToDateInput,
 } from "../../lib/zonedDates";
 import { useToast } from "../../components/useToast";
-
-const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+import { inr } from "../../lib/money";
 
 interface Props {
   staff: Staff;

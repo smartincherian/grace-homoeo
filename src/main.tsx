@@ -8,13 +8,17 @@ import { queryClient } from "./lib/queryClient";
 import { ToastProvider } from "./components/ToastProvider";
 import { buildTheme } from "./theme/theme";
 
+const theme = buildTheme();
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={buildTheme()}>
+      <ThemeProvider theme={theme}>
         <CssBaseline />
         <ToastProvider>
-          <BrowserRouter>
+          <BrowserRouter
+            future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+          >
             <App />
           </BrowserRouter>
         </ToastProvider>

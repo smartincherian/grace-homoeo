@@ -13,8 +13,8 @@ export default defineConfig({
         name: "Grace Medica",
         short_name: "Grace Medica",
         description: "Homoeo Clinic Manager",
-        theme_color: "#f5f7fc",
-        background_color: "#f5f7fc",
+        theme_color: "#f4f6fb",
+        background_color: "#f4f6fb",
         display: "standalone",
         start_url: "/",
         icons: [
@@ -24,6 +24,28 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        // Stable vendor chunks: an app-only release leaves these cached.
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("/firebase/") || id.includes("/@firebase/")) {
+            // Functions is loaded on demand (AI summary only): keep it apart.
+            return id.includes("functions") ? undefined : "firebase";
+          }
+          if (id.includes("/@mui/") || id.includes("/@emotion/")) return "mui";
+          if (
+            /\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run)\//.test(
+              id,
+            )
+          )
+            return "react";
+          return undefined;
+        },
+      },
+    },
+  },
   test: {
     globals: true,
     exclude: [...configDefaults.exclude, "rules-tests/**", "functions/**"],

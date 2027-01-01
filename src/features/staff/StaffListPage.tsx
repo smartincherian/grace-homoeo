@@ -11,8 +11,7 @@ import ListCard from "../../components/ListCard";
 import { useSetPageTitle } from "../../components/PageChrome";
 import { PageHeader } from "../../components/PageLayout";
 import { useClinicPath } from "../auth/useClinicPath";
-
-const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+import { inr } from "../../lib/money";
 
 export default function StaffListPage() {
   const cp = useClinicPath();
@@ -39,7 +38,9 @@ export default function StaffListPage() {
   const secondary = (s: Staff) => {
     const parts = [`${s.designation} · ${inr(s.monthlySalary)}/month`];
     if (s.leftOn !== null) {
-      parts.push(`${isFuture(s.leftOn) ? "Leaving" : "Left"} ${formatZonedDate(s.leftOn, tz)}`);
+      parts.push(
+        `${isFuture(s.leftOn) ? "Leaving" : "Left"} ${formatZonedDate(s.leftOn, tz)}`,
+      );
     }
     return parts.join(" · ");
   };
@@ -50,11 +51,7 @@ export default function StaffListPage() {
         title="Staff"
         subtitle="Leave and salary — visible only to you"
         actions={
-          <Button
-            component={Link}
-            to={cp("/staff/payroll")}
-            variant="outlined"
-          >
+          <Button component={Link} to={cp("/staff/payroll")} variant="outlined">
             Payroll
           </Button>
         }
