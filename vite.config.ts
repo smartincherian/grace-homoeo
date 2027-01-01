@@ -12,7 +12,8 @@ export default defineConfig({
       workbox: {
         // Patients' booking pages always load from the network: a device with an
         // older cached app would otherwise open that app instead of the link.
-        navigateFallbackDenylist: [/^\/book(\/|$)/],
+        // `/__/` is Firebase's own: the Google sign-in window opens there.
+        navigateFallbackDenylist: [/^\/book(\/|$)/, /^\/__\//],
       },
       manifest: {
         name: "Grace Medica",
