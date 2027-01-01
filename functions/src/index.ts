@@ -14,14 +14,16 @@ setGlobalOptions({ region: "asia-south1", maxInstances: 5 });
 let cached: Deps | undefined;
 const deps = (): Deps => (cached ??= realDeps());
 
-const GENERIC = "The summary couldn't be generated, try again.";
+const SUMMARY_FAILED = "The summary couldn't be generated, try again.";
+const SAVE_FAILED = "The key couldn't be saved, try again.";
+const REMOVE_FAILED = "The key couldn't be removed, try again.";
 
-/** Runs a handler; HttpsError passes through, anything else becomes a generic internal error. Never logs messages. */
+/** Runs a handler; HttpsError passes through, anything else becomes an internal error with `fallback` as its message. Never logs messages. */
 async function run<T>(
   name: string,
+  fallback: string,
   data: { clinicId?: unknown; patientId?: unknown } | undefined,
   fn: () => Promise<T>,
-  generic = GENERIC,
 ): Promise<T> {
   const ids = {
     clinicId: safeClinicId(data?.clinicId),
@@ -33,37 +35,43 @@ async function run<T>(
     return res;
   } catch (e) {
     const code = e instanceof HttpsError ? e.code : (e as { name?: string })?.name ?? "unknown";
-    logger.info(name, { ...ids, ok: false, code });
+    // gRPC/Node error code only (e.g. 7, "ERR_..."), never the message.
+    const raw = (e as { code?: unknown })?.code;
+    const cause = e instanceof HttpsError ? undefined : typeof raw === "number" || (typeof raw === "string" && /^[\w.-]{1,40}$/.test(raw)) ? raw : undefined;
+    // Our own reason codes from HttpsError details (e.g. "bad-json:MAX_TOKENS"), never messages.
+    const r = e instanceof HttpsError ? (e.details as { reason?: unknown } | undefined)?.reason : undefined;
+    const reason = typeof r === "string" && /^[\w:.-]{1,60}$/.test(r) ? r : undefined;
+    logger.info(name, { ...ids, ok: false, code, cause, reason });
     if (e instanceof HttpsError) throw e;
-    throw new HttpsError("internal", generic);
+    throw new HttpsError("internal", fallback);
   }
 }
 
 export const saveAiKey = onCall({ enforceAppCheck: false }, (req) =>
-  run("saveAiKey", req.data, () => h.saveAiKey(deps(), req.auth, req.data)),
+  run("saveAiKey", SAVE_FAILED, req.data, () => h.saveAiKey(deps(), req.auth, req.data)),
 );
 export const removeAiKey = onCall({ enforceAppCheck: false }, (req) =>
-  run("removeAiKey", req.data, () => h.removeAiKey(deps(), req.auth, req.data)),
+  run("removeAiKey", REMOVE_FAILED, req.data, () => h.removeAiKey(deps(), req.auth, req.data)),
 );
 export const summarizePatient = onCall({ enforceAppCheck: false }, (req) =>
-  run("summarize", req.data, () => h.summarizePatient(deps(), req.auth, req.data)),
+  run("summarize", SUMMARY_FAILED, req.data, () => h.summarizePatient(deps(), req.auth, req.data)),
 );
 
 // Public (no sign-in): the patient booking link. Handlers do their own checks;
 // logs carry the clinic id and outcome only, never the token or patient details.
 const turnstileSecret = defineSecret("TURNSTILE_SECRET");
-const BOOKING_GENERIC = "Something went wrong. Please try again.";
+const BOOKING_FAILED = "Something went wrong. Please try again.";
 export const getBookingPage = onCall((req) =>
-  run("getBookingPage", req.data, () => online.getBookingPage(deps(), req.data), BOOKING_GENERIC),
+  run("getBookingPage", BOOKING_FAILED, req.data, () => online.getBookingPage(deps(), req.data)),
 );
 export const bookOnline = onCall({ secrets: [turnstileSecret] }, (req) =>
-  run("bookOnline", req.data, () => online.bookOnline(deps(), clientIp(req.rawRequest), req.data), BOOKING_GENERIC),
+  run("bookOnline", BOOKING_FAILED, req.data, () => online.bookOnline(deps(), clientIp(req.rawRequest), req.data)),
 );
 export const getOnlineBooking = onCall((req) =>
-  run("getOnlineBooking", undefined, () => online.getOnlineBooking(deps(), req.data), BOOKING_GENERIC),
+  run("getOnlineBooking", BOOKING_FAILED, undefined, () => online.getOnlineBooking(deps(), req.data)),
 );
 export const cancelOnlineBooking = onCall((req) =>
-  run("cancelOnlineBooking", undefined, () => online.cancelOnlineBooking(deps(), req.data), BOOKING_GENERIC),
+  run("cancelOnlineBooking", BOOKING_FAILED, undefined, () => online.cancelOnlineBooking(deps(), req.data)),
 );
 
 export const cleanupClinic = onDocumentDeleted("clinics/{clinicId}", (e) =>

@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { HttpsError } from "firebase-functions/v2/https";
-import { generateBullets, validateGeminiKey, mapGeminiStatus, GEMINI_MODEL } from "./gemini";
+import { generateBullets as generate, validateGeminiKey, mapGeminiStatus, estimateCostUsd, GEMINI_MODEL } from "./gemini";
+
+const generateBullets = async (...a: Parameters<typeof generate>) => (await generate(...a)).bullets;
 
 const KEY = "AIzaSECRET123";
 const GENERIC = "The summary couldn't be generated, try again.";
@@ -29,6 +31,10 @@ async function err(p: Promise<unknown>): Promise<HttpsError> {
 }
 
 describe("gemini client", () => {
+  it("uses key wording, not summary wording, when saving a key hits a server error", () => {
+    expect(mapGeminiStatus(500, "save").message).toBe("The key couldn't be saved, try again.");
+    expect(mapGeminiStatus(500, "summarize").message).toBe(GENERIC);
+  });
   it("sends key in header, never in URL", async () => {
     const { f, calls } = fake(() => okBody(bullets(3)));
     await generateBullets(f, KEY, "sys", "rec");
@@ -39,7 +45,7 @@ describe("gemini client", () => {
     expect(body.contents).toEqual([{ role: "user", parts: [{ text: "rec" }] }]);
     expect(body.systemInstruction.parts[0].text).toBe("sys");
     expect(body.generationConfig.temperature).toBe(0.2);
-    expect(body.generationConfig.maxOutputTokens).toBe(600);
+    expect(body.generationConfig.maxOutputTokens).toBe(2048);
     expect(body.generationConfig.responseMimeType).toBe("application/json");
   });
 
@@ -61,6 +67,53 @@ describe("gemini client", () => {
     expect(await generateBullets(f, KEY, "s", "r")).toEqual(["a", "b", "c"]);
   });
 
+  it("returns token usage from usageMetadata (missing counts are 0)", async () => {
+    const res = () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: bullets(1) }] } }],
+          usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 80 },
+        }),
+        { status: 200 },
+      );
+    expect((await generate(fake(res).f, KEY, "s", "r")).usage).toEqual({ inputTokens: 1200, outputTokens: 80, thinkingTokens: 0 });
+  });
+
+  it("estimates paid-tier cost, thinking billed as output", () => {
+    expect(estimateCostUsd({ inputTokens: 1_000_000, outputTokens: 0, thinkingTokens: 0 })).toBeCloseTo(0.3);
+    expect(estimateCostUsd({ inputTokens: 0, outputTokens: 500_000, thinkingTokens: 500_000 })).toBeCloseTo(2.5);
+  });
+
+  it("keeps the first 8 bullets when Gemini returns more", async () => {
+    const { f } = fake(() => okBody(bullets(9)));
+    expect(await generateBullets(f, KEY, "s", "r")).toHaveLength(8);
+  });
+
+  it("shortens a bullet over 300 chars instead of failing", async () => {
+    const { f } = fake(() => okBody(bullets(1, 301)));
+    const [b] = await generateBullets(f, KEY, "s", "r");
+    expect(b).toHaveLength(300);
+    expect(b.endsWith("…")).toBe(true);
+  });
+
+  it("joins text split across parts", async () => {
+    const res = () =>
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"bullets":' }, { text: '["a"]}' }] } }] }), {
+        status: 200,
+      });
+    expect(await generateBullets(fake(res).f, KEY, "s", "r")).toEqual(["a"]);
+  });
+
+  it("logs a safe reason for truncated output", async () => {
+    const res = () =>
+      new Response(
+        JSON.stringify({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: '{"bullets":["a' }] } }] }),
+        { status: 200 },
+      );
+    const e = await err(generateBullets(fake(res).f, KEY, "s", "r"));
+    expect(e.details).toEqual({ reason: "bad-json:MAX_TOKENS" });
+  });
+
   it("maps statuses", async () => {
     let e = await err(generateBullets(fake(() => status(401)).f, KEY, "s", "r"));
     expect(e.code).toBe("failed-precondition");
@@ -74,6 +127,9 @@ describe("gemini client", () => {
     expect(e.message).toBe("Gemini quota reached for this key, try again later.");
     e = await err(generateBullets(fake(() => status(500)).f, KEY, "s", "r"));
     expect(e.code).toBe("internal");
+    e = await err(generateBullets(fake(() => status(404)).f, KEY, "s", "r"));
+    expect(e.message).toBe("The AI model isn't available right now. Contact the administrator.");
+    expect(e.details).toEqual({ reason: "http-404" });
     expect(mapGeminiStatus(400, "save").message).toBe("That key was rejected by Gemini.");
   });
 
@@ -82,9 +138,7 @@ describe("gemini client", () => {
     ["blockReason", () => new Response(JSON.stringify({ promptFeedback: { blockReason: "SAFETY" } }), { status: 200 })],
     ["non-JSON", () => okBody("not json")],
     ["0 bullets", () => okBody(bullets(0))],
-    ["9 bullets", () => okBody(bullets(9))],
-    ["301 chars", () => okBody(bullets(1, 301))],
-    ["empty bullet", () => okBody(JSON.stringify({ bullets: ["a", "b", "  "] }))],
+    ["only blank bullets", () => okBody(JSON.stringify({ bullets: ["  ", ""] }))],
   ];
   for (const [name, res] of bad) {
     it(`${name} -> internal generic`, async () => {

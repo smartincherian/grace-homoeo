@@ -20,6 +20,7 @@ import CalculatorPage from "./features/rateCalculator/CalculatorPage";
 import OwnerOnly from "./features/auth/OwnerOnly";
 import PeoplePage from "./features/people/PeoplePage";
 import SettingsPage from "./features/settings/SettingsPage";
+import AiUsagePage from "./features/settings/AiUsagePage";
 import StaffListPage from "./features/staff/StaffListPage";
 import StaffFormPage from "./features/staff/StaffFormPage";
 import StaffDetailPage from "./features/staff/StaffDetailPage";
@@ -149,6 +150,14 @@ export default function App() {
             element={
               <OwnerOnly>
                 <SettingsPage />
+              </OwnerOnly>
+            }
+          />
+          <Route
+            path="settings/ai-usage"
+            element={
+              <OwnerOnly>
+                <AiUsagePage />
               </OwnerOnly>
             }
           />

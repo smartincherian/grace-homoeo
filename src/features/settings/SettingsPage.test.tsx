@@ -224,3 +224,11 @@ test("saves updatedBy lowercased", async () => {
   await user.click(saveBtn());
   expect(saveMutate.mock.calls[0][0].by).toBe("owner@x.com");
 });
+
+test("links to the AI usage page", () => {
+  renderPage();
+  expect(screen.getByRole("link", { name: "View AI usage" })).toHaveAttribute(
+    "href",
+    "/c1/settings/ai-usage",
+  );
+});

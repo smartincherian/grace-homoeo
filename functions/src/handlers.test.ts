@@ -26,7 +26,10 @@ function make(docs: Record<string, Record<string, unknown>> = {}, opts: { gemini
     if (status !== 200) return new Response("{}", { status });
     if (init?.method === "GET") return new Response("{}", { status: 200 });
     return new Response(
-      JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(OK_BULLETS) }] } }] }),
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(OK_BULLETS) }] } }],
+        usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100, thoughtsTokenCount: 50 },
+      }),
       { status: 200 },
     );
   }) as unknown as typeof fetch;
@@ -144,6 +147,33 @@ describe("summarizePatient", () => {
     });
     expect(m.get("clinics/c1/patientSummaries/p1")).toEqual(res);
   });
+  it("records the run with tokens and estimated cost", async () => {
+    const { deps, m } = make(withSecret());
+    await summarizePatient(deps, owner, { clinicId: "c1", patientId: "p1" });
+    const run = m.get("clinics/c1/aiRuns/1000000000000_p1");
+    expect(run).toMatchObject({
+      at: 1_000_000_000_000, ok: true, reason: "", patientId: "p1", patientName: "Jane Roe",
+      byEmail: "o@x.com", byName: "Dr O", inputTokens: 1000, outputTokens: 100, thinkingTokens: 50,
+    });
+    // 1000 × $0.30/M + (100 + 50) × $2.50/M
+    expect(run?.costUsd).toBeCloseTo(0.000675, 9);
+  });
+  it("records a failed Gemini call with its reason and rethrows", async () => {
+    const { deps, m } = make(withSecret(), { geminiStatus: 404 });
+    const e = await err(summarizePatient(deps, member, { clinicId: "c1", patientId: "p1" }));
+    expect(e.code).toBe("internal");
+    expect(m.get("clinics/c1/aiRuns/1000000000000_p1")).toMatchObject({ ok: false, reason: "http-404", costUsd: 0 });
+  });
+  it("a failed usage write does not fail the summary", async () => {
+    const { deps } = make(withSecret());
+    const set = deps.store.set;
+    deps.store.set = async (p, d) => {
+      if (p.includes("/aiRuns/")) throw new Error("boom");
+      return set(p, d);
+    };
+    const res = await summarizePatient(deps, member, { clinicId: "c1", patientId: "p1" });
+    expect(res.bullets).toEqual(OK_BULLETS.bullets);
+  });
   it("uses the token name when present", async () => {
     const { deps } = make(withSecret());
     const res = await summarizePatient(deps, owner, { clinicId: "c1", patientId: "p1" });
@@ -173,7 +203,7 @@ describe("summarizePatient", () => {
     const e = await err(summarizePatient(deps, member, { clinicId: "c1", patientId: "p1" }));
     expect(e.details).toEqual({ reason: "trial-ended" });
   });
-  it("Gemini failure writes nothing and keeps the previous summary", async () => {
+  it("Gemini failure keeps the previous summary", async () => {
     const prev = { bullets: ["old"], generatedAt: 1 };
     const { deps, m } = make(withSecret({ "clinics/c1/patientSummaries/p1": prev }), { geminiStatus: 429 });
     const e = await err(summarizePatient(deps, member, { clinicId: "c1", patientId: "p1" }));

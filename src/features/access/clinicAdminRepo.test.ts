@@ -71,6 +71,7 @@ describe("clinicAdminRepo", () => {
   it("covers every clinic subcollection the rules allow", () => {
     expect([...CLINIC_COLLECTIONS].sort()).toEqual(
       [
+        "aiRuns",
         "appointmentHistory",
         "appointments",
         "consultations",

@@ -34,6 +34,7 @@ export const CLINIC_COLLECTIONS = [
   "leaves",
   "salaryPayments",
   "patientSummaries",
+  "aiRuns",
   "settings",
   "seats",
 ] as const;

@@ -78,9 +78,7 @@ export default function PatientSummaryCard({
           mb: summary || !configured || aiStatus.isError ? 1.25 : 0,
         }}
       >
-        <Typography sx={{ fontSize: 18, fontWeight: 800 }}>
-          AI summary
-        </Typography>
+        <Typography sx={{ fontSize: 18, fontWeight: 800 }}>Summary</Typography>
         {!loading && configured && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
             {expired && (
