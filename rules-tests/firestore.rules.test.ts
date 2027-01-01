@@ -1438,24 +1438,19 @@ describe("invitations", () => {
   });
 });
 
-describe("password sign-ins", () => {
-  const pw = (email: string, mailbox?: string) =>
-    dbFor(email, {
-      firebase: { sign_in_provider: "password" },
-      ...(mailbox ? { mailbox } : {}),
-    });
-
-  it("count only when confirmed for this very email", async () => {
-    const path = "clinics/c1/patients/p1";
-    await assertFails(getDoc(doc(pw("a@x.com"), path)));
-    await assertFails(getDoc(doc(pw("a@x.com", "evil@x.com"), path)));
-    await assertSucceeds(getDoc(doc(pw("a@x.com", "a@x.com"), path)));
-    await assertFails(getDocs(collection(pw(SUPER), "clinics")));
-    await assertSucceeds(getDocs(collection(pw(SUPER, SUPER), "clinics")));
-    await assertFails(signupBatch(pw("new@x.com"), "sun-clinic", "new@x.com"));
-  });
-
-  it("nobody reads the sign-in counters", async () => {
-    await assertFails(getDoc(doc(dbFor(SUPER), "authUsage/x")));
+describe("sign-in provider", () => {
+  it("anything but Google is refused, even with a verified email", async () => {
+    for (const provider of ["password", "phone", "custom"]) {
+      const as = (email: string) =>
+        dbFor(email, {
+          firebase: { sign_in_provider: provider },
+          mailbox: email,
+        });
+      await assertFails(getDoc(doc(as("a@x.com"), "clinics/c1/patients/p1")));
+      await assertFails(getDocs(collection(as(SUPER), "clinics")));
+      await assertFails(
+        signupBatch(as("new@x.com"), "sun-clinic", "new@x.com"),
+      );
+    }
   });
 });

@@ -61,7 +61,7 @@ test("lists seats with Owner and Member chips and the count", () => {
   expect(screen.getByText("2 of 3 users")).toBeInTheDocument();
   expect(
     screen.getByText(
-      "Invited people sign in with Google, or with Create account on the login page, then tap Join. They have no access until they do.",
+      "Invited people sign in with the Google account for that email, then tap Join. They have no access until they do.",
     ),
   ).toBeInTheDocument();
 });

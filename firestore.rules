@@ -3,14 +3,11 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function authEmail() { return request.auth.token.get('email', '').lower(); }
-    // Every account (Google or password) must have a verified email. A password
-    // counts only when our function confirmed it was chosen from a link sent to
-    // the mailbox (functions/src/passwordAccess.ts): the owner of an address can
-    // be tricked into verifying an account whose password someone else chose.
+    // Google sign-in only, with a verified email. Any other provider is refused
+    // here even if it gets switched on in the Firebase console.
     function verified() {
       return request.auth.token.get('email_verified', false) == true
-        && (request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'password'
-            || request.auth.token.get('mailbox', '') == authEmail());
+        && request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com';
     }
     // Keep in sync with SUPERADMIN_EMAIL in src/lib/access.ts.
     function SUPER() { return 'smartin.cherian@gmail.com'; }
@@ -427,10 +424,6 @@ service cloud.firestore {
     match /onlineBookingUsage/{id} {
       allow read, write: if false;
     }
-    match /authUsage/{id} {
-      allow read, write: if false;
-    }
-
     match /users/{uid} {
       allow read, write: if superadmin() || (allowed() && request.auth.uid == uid);
     }

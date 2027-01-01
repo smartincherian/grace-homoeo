@@ -4,7 +4,6 @@ import AuthGuard from "./features/auth/AuthGuard";
 import ClinicLayout from "./features/auth/ClinicLayout";
 import HomeRedirect from "./features/auth/HomeRedirect";
 import LoginPage from "./features/auth/LoginPage";
-import VerifyEmailPage from "./features/auth/VerifyEmailPage";
 import SetupPage from "./features/signup/SetupPage";
 import PatientListPage from "./features/patients/PatientListPage";
 import PatientDetailPage from "./features/patients/PatientDetailPage";
@@ -34,7 +33,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      {/* Old links from when passwords were allowed. */}
+      <Route path="/verify-email" element={<Navigate to="/" replace />} />
       <Route path="/setup" element={<SetupPage />} />
       {/* Public: patients book here without signing in. */}
       <Route path="/book/:clinicSlug" element={<BookPage />} />

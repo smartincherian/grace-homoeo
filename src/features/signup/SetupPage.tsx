@@ -45,7 +45,7 @@ export default function SetupPage() {
   const access = useQuery({
     queryKey: ["access", user?.uid],
     queryFn: () => getAccess(user!),
-    enabled: !!user && user.emailVerified,
+    enabled: !!user,
     staleTime: Infinity,
   });
 
@@ -70,9 +70,8 @@ export default function SetupPage() {
 
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
-  if (!user.emailVerified) return <Navigate to="/verify-email" replace />;
-  if (access.data === "unconfirmed")
-    return <Navigate to="/verify-email" replace />;
+  // No access at all (e.g. an old password session): the guard signs them out.
+  if (access.data === null) return <Navigate to="/" replace />;
   // Not while submitting: the success path sets access, then goes to settings.
   if (!busy && typeof access.data === "object" && access.data !== null)
     return <Navigate to={homePath(access.data)} replace />;

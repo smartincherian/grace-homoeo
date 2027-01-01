@@ -75,7 +75,6 @@ function make(docs: Docs = base(), opts: { captcha?: boolean; secret?: string; v
   const calls: { url: string; body: string }[] = [];
   const deps: Deps = {
     store,
-    users: {} as Deps["users"],
     kms: { encrypt: async (p) => p, decrypt: async (c) => c },
     fetch: (async (url: string, init?: RequestInit) => {
       calls.push({ url, body: String(init?.body) });

@@ -12,7 +12,7 @@ import { afterEach, vi } from "vitest";
 const h = vi.hoisted(() => ({
   signOut: vi.fn(),
   getAccess: vi.fn(),
-  authUser: { uid: "u1", email: "a@b.com", emailVerified: true },
+  authUser: { uid: "u1", email: "a@b.com" },
 }));
 vi.mock("firebase/auth", () => ({
   signOut: (...a: unknown[]) => h.signOut(...a),
@@ -33,7 +33,6 @@ const renderGuard = (qc: QueryClient) =>
       <MemoryRouter initialEntries={["/"]}>
         <Routes>
           <Route path="/login" element={<div>login page</div>} />
-          <Route path="/verify-email" element={<div>verify page</div>} />
           <Route path="/setup" element={<div>setup page</div>} />
           <Route
             path="/"
@@ -69,7 +68,6 @@ afterEach(() => {
   focusManager.setFocused(undefined);
   h.getAccess.mockReset();
   h.signOut.mockReset();
-  h.authUser.emailVerified = true;
 });
 
 it("re-checks membership on window focus and signs out a removed user", async () => {
@@ -92,14 +90,6 @@ it("re-checks membership on window focus and signs out a removed user", async ()
   await waitFor(() => expect(h.getAccess).toHaveBeenCalledTimes(2));
   expect(await screen.findByText("login page")).toBeInTheDocument();
   await waitFor(() => expect(h.signOut).toHaveBeenCalled());
-});
-
-it("sends an unverified user to /verify-email without checking membership", async () => {
-  h.authUser.emailVerified = false;
-  renderGuard(new QueryClient());
-  expect(await screen.findByText("verify page")).toBeInTheDocument();
-  expect(h.getAccess).not.toHaveBeenCalled();
-  expect(h.signOut).not.toHaveBeenCalled();
 });
 
 it("keeps rendering children when a focus refetch fails with a network error", async () => {

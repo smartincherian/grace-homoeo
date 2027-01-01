@@ -1,27 +1,11 @@
 import { useState } from "react";
-import {
-  GoogleAuthProvider,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  type UserCredential,
-} from "firebase/auth";
+import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
 import { FirebaseError } from "firebase/app";
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Divider,
-  Link,
-  TextField,
-  Typography,
-} from "@mui/material";
+import { Box, Button, Card, CardContent, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { auth } from "../../lib/firebase";
 import { getAccess, homePath } from "../../lib/access";
-import { passwordLinkError, sendPasswordLink } from "../../lib/passwordLink";
 import { ensureUserDoc } from "../../lib/ensureUserDoc";
 import { useToast } from "../../components/useToast";
 import { TOKENS } from "../../theme/theme";
@@ -60,32 +44,17 @@ function GoogleMark() {
 }
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
   /** Signs in, then lets the user through only if their email is allowed. */
-  const signIn = async (
-    attempt: () => Promise<UserCredential>,
-    failMessage: string,
-  ) => {
+  const signIn = async () => {
     setBusy(true);
     try {
-      const { user } = await attempt();
-      if (!user.emailVerified) {
-        // Rules need a verified email; guide them instead of denying.
-        navigate("/verify-email", { replace: true });
-        return;
-      }
+      const { user } = await signInWithPopup(auth, new GoogleAuthProvider());
       const access = await getAccess(user);
-      if (access === "unconfirmed") {
-        navigate("/verify-email", { replace: true });
-        return;
-      }
       if (access === "signup") {
         queryClient.setQueryData(["access", user.uid], access);
         navigate("/setup", { replace: true });
@@ -104,59 +73,12 @@ export default function LoginPage() {
       navigate(homePath(access), { replace: true });
     } catch (err) {
       if (!(err instanceof FirebaseError && CANCELLED.includes(err.code))) {
-        showToast(failMessage, "error");
+        showToast("Google sign-in failed. Please try again.", "error");
       }
     } finally {
       setBusy(false);
     }
   };
-
-  /**
-   * Emails a link to choose a password: for a new account, a forgotten one, or
-   * a Google-only account. Whoever opens the mailbox sets the password.
-   */
-  const emailLink = async (create: boolean) => {
-    const target = email.trim();
-    if (!target) {
-      showToast("Enter your email above, then tap Forgot password.", "info");
-      return;
-    }
-    setBusy(true);
-    try {
-      await sendPasswordLink(target, create);
-      // Same message whether or not the account exists, to avoid leaking it.
-      showToast(
-        create
-          ? `We've emailed ${target} a link to choose a password. Then sign in here.`
-          : `If ${target} has an account, a reset link is on its way.`,
-        "success",
-      );
-      setCreating(false);
-      setPassword("");
-    } catch (err) {
-      showToast(passwordLinkError(err), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (creating) {
-      void emailLink(true);
-      return;
-    }
-    void signIn(
-      () => signInWithEmailAndPassword(auth, email, password),
-      "Login failed. Check your email and password, or reset your password.",
-    );
-  };
-
-  const signInWithGoogle = () =>
-    void signIn(
-      () => signInWithPopup(auth, new GoogleAuthProvider()),
-      "Google sign-in failed. Please try again.",
-    );
 
   return (
     <Box
@@ -179,11 +101,7 @@ export default function LoginPage() {
           boxShadow: "0 24px 60px rgba(20,26,46,.10)",
         }}
       >
-        <CardContent
-          component="form"
-          onSubmit={submit}
-          sx={{ p: { xs: 3, sm: 4 } }}
-        >
+        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
           <Box
             sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 3.5 }}
           >
@@ -197,83 +115,26 @@ export default function LoginPage() {
               </Typography>
             </Box>
           </Box>
-          <TextField
-            label="Email"
-            type="email"
-            fullWidth
-            required
-            sx={{ mb: 2 }}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          {creating ? (
-            <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 2 }}>
-              We'll email you a link to choose your password.
-            </Typography>
-          ) : (
-            <>
-              <TextField
-                label="Password"
-                type="password"
-                autoComplete="current-password"
-                fullWidth
-                required
-                sx={{ mb: 1 }}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <Box sx={{ textAlign: "right", mb: 2 }}>
-                <Link
-                  component="button"
-                  type="button"
-                  variant="body2"
-                  disabled={busy}
-                  onClick={() => void emailLink(false)}
-                >
-                  Forgot password?
-                </Link>
-              </Box>
-            </>
-          )}
-          <Button
-            type="submit"
-            variant="contained"
-            fullWidth
-            size="large"
-            disabled={busy}
-          >
-            {creating
-              ? busy
-                ? "Sending..."
-                : "Create account"
-              : busy
-                ? "Signing in..."
-                : "Sign In"}
-          </Button>
-          <Box sx={{ textAlign: "center", mt: 1.5 }}>
-            <Link
-              component="button"
-              type="button"
-              variant="body2"
-              disabled={busy}
-              onClick={() => setCreating((c) => !c)}
-            >
-              {creating ? "Have an account? Sign in" : "Create account"}
-            </Link>
-          </Box>
-          <Divider sx={{ my: 2.5, fontSize: 13, color: "text.secondary" }}>
-            or
-          </Divider>
           <Button
             variant="outlined"
             fullWidth
             size="large"
             disabled={busy}
-            onClick={signInWithGoogle}
+            onClick={() => void signIn()}
             startIcon={<GoogleMark />}
           >
-            Continue with Google
+            {busy ? "Signing in..." : "Continue with Google"}
           </Button>
+          <Typography
+            sx={{
+              fontSize: 13,
+              color: "text.secondary",
+              textAlign: "center",
+              mt: 2,
+            }}
+          >
+            New here? Continue with Google to set up your clinic or join one.
+          </Typography>
         </CardContent>
       </Card>
       <Box sx={{ width: "100%", maxWidth: 880 }}>

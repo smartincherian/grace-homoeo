@@ -59,7 +59,7 @@ function renderPage(qc = new QueryClient()) {
         <Routes>
           <Route path="/setup" element={<SetupPage />} />
           <Route path="/login" element={<div>login page</div>} />
-          <Route path="/verify-email" element={<div>verify page</div>} />
+          <Route path="/" element={<div>guarded home</div>} />
           <Route path="/:slug/settings" element={<div>settings page</div>} />
           <Route path="/:slug/patients" element={<Patients />} />
         </Routes>
@@ -78,16 +78,10 @@ beforeEach(() => {
 });
 
 describe("SetupPage", () => {
-  it("redirects signed-out and unverified users", () => {
+  it("redirects signed-out users", () => {
     h.user = null;
     renderPage();
     expect(screen.getByText("login page")).toBeInTheDocument();
-  });
-
-  it("sends unverified users to verify-email", () => {
-    h.user = { uid: "u1", email: "o@x.com", emailVerified: false };
-    renderPage();
-    expect(screen.getByText("verify page")).toBeInTheDocument();
   });
 
   it("redirects existing members home", async () => {
@@ -285,10 +279,10 @@ describe("invitations", () => {
     expect(screen.getByLabelText(/clinic name/i)).toBeInTheDocument();
   });
 
-  it("sends an unconfirmed password account to confirm its email", async () => {
-    h.getAccess.mockResolvedValue("unconfirmed");
+  it("sends an account with no access to the guard, which signs it out", async () => {
+    h.getAccess.mockResolvedValue(null);
     renderPage();
-    expect(await screen.findByText("verify page")).toBeInTheDocument();
+    expect(await screen.findByText("guarded home")).toBeInTheDocument();
     expect(inv.list).not.toHaveBeenCalled();
   });
 });

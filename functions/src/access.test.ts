@@ -18,8 +18,8 @@ function fake(docs: Record<string, Record<string, unknown>>): Deps {
     now: () => 1_000,
   };
 }
-const auth = (email = "a@x.com", verified = true) => ({
-  token: { email, email_verified: verified, name: "A" },
+const auth = (email = "a@x.com", verified = true, provider = "google.com") => ({
+  token: { email, email_verified: verified, name: "A", firebase: { sign_in_provider: provider } },
 });
 const base = () => ({
   "allowedEmails/a@x.com": { clinicId: "c1", seat: 2 },
@@ -34,6 +34,13 @@ describe("assertAccess", () => {
   it("rejects unverified email", async () => {
     const e = await code(assertAccess(fake(base()), auth("a@x.com", false), "c1", {}));
     expect(e.code).toBe("permission-denied");
+  });
+  it("rejects anything but a Google sign-in, the superadmin included", async () => {
+    for (const email of ["a@x.com", "smartin.cherian@gmail.com"]) {
+      const e = await code(assertAccess(fake(base()), auth(email, true, "password"), "c1", {}));
+      expect(e.code).toBe("permission-denied");
+      expect(e.message).toBe("Sign in with Google to continue.");
+    }
   });
   it('rejects malformed clinicId "../x"', async () => {
     expect((await code(assertAccess(fake(base()), auth(), "../x", {}))).code).toBe("invalid-argument");

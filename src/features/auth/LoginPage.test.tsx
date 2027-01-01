@@ -5,16 +5,12 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const h = vi.hoisted(() => ({
-  sendPasswordLink: vi.fn(),
-  signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
   signOut: vi.fn(),
   navigate: vi.fn(),
 }));
 vi.mock("firebase/auth", () => ({
   GoogleAuthProvider: class {},
-  signInWithEmailAndPassword: (...a: unknown[]) =>
-    h.signInWithEmailAndPassword(...a),
   signInWithPopup: (...a: unknown[]) => h.signInWithPopup(...a),
   signOut: (...a: unknown[]) => h.signOut(...a),
 }));
@@ -26,10 +22,6 @@ vi.mock("../../lib/firebase", () => ({ auth: { name: "auth" } }));
 vi.mock("../../lib/access", () => ({
   getAccess: vi.fn(),
   homePath: vi.fn(),
-}));
-vi.mock("../../lib/passwordLink", () => ({
-  sendPasswordLink: (...a: unknown[]) => h.sendPasswordLink(...a),
-  passwordLinkError: () => "link error",
 }));
 vi.mock("../../lib/ensureUserDoc", () => ({ ensureUserDoc: vi.fn() }));
 const showToast = vi.fn();
@@ -71,76 +63,12 @@ test("shows the product brand and footer, no clinic Grace text", () => {
   );
 });
 
-test("Forgot password asks for an email first", async () => {
-  const user = userEvent.setup();
+test("offers Google sign-in only", () => {
   renderLogin();
-  await user.click(screen.getByRole("button", { name: /forgot password/i }));
-  expect(h.sendPasswordLink).not.toHaveBeenCalled();
-  expect(showToast).toHaveBeenCalledWith(
-    expect.stringMatching(/enter your email/i),
-    "info",
-  );
-});
-
-test("Forgot password sends a reset email to the typed address", async () => {
-  h.sendPasswordLink.mockResolvedValue(undefined);
-  const user = userEvent.setup();
-  renderLogin();
-  await user.type(screen.getByLabelText(/email/i), "doc@gmail.com");
-  await user.click(screen.getByRole("button", { name: /forgot password/i }));
-  expect(h.sendPasswordLink).toHaveBeenCalledWith("doc@gmail.com", false);
-  await waitFor(() =>
-    expect(showToast).toHaveBeenCalledWith(
-      expect.stringMatching(/reset link/i),
-      "success",
-    ),
-  );
-});
-
-test("password sign-in of an unverified user goes to /verify-email", async () => {
-  h.signInWithEmailAndPassword.mockResolvedValue({
-    user: { uid: "u1", email: "doc@gmail.com", emailVerified: false },
-  });
-  const user = userEvent.setup();
-  renderLogin();
-  await user.type(screen.getByLabelText(/email/i), "doc@gmail.com");
-  await user.type(screen.getByLabelText(/password/i), "secret1");
-  await user.click(screen.getByRole("button", { name: "Sign In" }));
-  await waitFor(() =>
-    expect(h.navigate).toHaveBeenCalledWith("/verify-email", { replace: true }),
-  );
-  expect(getAccess).not.toHaveBeenCalled();
-  expect(h.signOut).not.toHaveBeenCalled();
-  expect(showToast).not.toHaveBeenCalled();
-});
-
-const create = async () => {
-  const user = userEvent.setup();
-  renderLogin();
-  await user.click(screen.getByRole("button", { name: /create account/i }));
-  expect(screen.queryByLabelText(/password/i)).toBeNull();
-  await user.type(screen.getByLabelText(/email/i), "new@gmail.com");
-  await user.click(screen.getByRole("button", { name: "Create account" }));
-};
-
-test("Create account emails a link instead of taking a password, then shows sign-in", async () => {
-  h.sendPasswordLink.mockResolvedValue(undefined);
-  await create();
-  expect(h.sendPasswordLink).toHaveBeenCalledWith("new@gmail.com", true);
-  expect(await screen.findByLabelText(/password/i)).toBeInTheDocument();
-  expect(showToast).toHaveBeenCalledWith(
-    expect.stringMatching(/link to choose a password/i),
-    "success",
-  );
-});
-
-test("Create account reports a failed send and stays put", async () => {
-  h.sendPasswordLink.mockRejectedValue(new Error("x"));
-  await create();
-  await waitFor(() =>
-    expect(showToast).toHaveBeenCalledWith("link error", "error"),
-  );
-  expect(screen.queryByLabelText(/password/i)).toBeNull();
+  expect(screen.queryByLabelText(/email|password/i)).toBeNull();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Continue with Google",
+  ]);
 });
 
 const googleSignIn = async (access: unknown) => {
@@ -174,12 +102,4 @@ test("Google sign-in with no access still toasts and signs out", async () => {
   );
   expect(h.signOut).toHaveBeenCalled();
   expect(h.navigate).not.toHaveBeenCalled();
-});
-
-test("a password nobody confirmed goes to /verify-email", async () => {
-  await googleSignIn("unconfirmed");
-  await waitFor(() =>
-    expect(h.navigate).toHaveBeenCalledWith("/verify-email", { replace: true }),
-  );
-  expect(ensureUserDoc).not.toHaveBeenCalled();
 });

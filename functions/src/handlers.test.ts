@@ -48,7 +48,7 @@ function make(docs: Record<string, Record<string, unknown>> = {}, opts: { gemini
   };
   return { deps, m, bodies };
 }
-const auth = (email: string, name?: string) => ({ token: { email, email_verified: true, name } });
+const auth = (email: string, name?: string) => ({ token: { email, email_verified: true, name, firebase: { sign_in_provider: "google.com" } } });
 const owner = auth("o@x.com", "Dr O");
 const member = auth("a@x.com");
 const base = (): Record<string, Record<string, unknown>> => ({

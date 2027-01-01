@@ -1,6 +1,5 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { SUPER, type Deps } from "./deps.js";
-import { MAILBOX_CLAIM } from "./passwordAccess.js";
 
 export interface Caller {
   email: string;
@@ -36,8 +35,8 @@ export async function assertAccess(
   if (!email || auth.token.email_verified !== true) {
     throw new HttpsError("permission-denied", "Verify your email to continue.");
   }
-  if (auth.token.firebase?.sign_in_provider === "password" && auth.token[MAILBOX_CLAIM] !== email) {
-    throw new HttpsError("permission-denied", "Confirm your email to continue.");
+  if (auth.token.firebase?.sign_in_provider !== "google.com") {
+    throw new HttpsError("permission-denied", "Sign in with Google to continue.");
   }
   if (typeof clinicId !== "string" || !SLUG.test(clinicId)) {
     throw new HttpsError("invalid-argument", "Invalid clinic.");

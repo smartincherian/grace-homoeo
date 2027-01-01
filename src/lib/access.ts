@@ -29,38 +29,27 @@ export type Membership = {
 const isDenied = (err: unknown) =>
   err instanceof FirebaseError && err.code === "permission-denied";
 
-/**
- * A membership, "signup" (verified user with no allow-list entry), "unconfirmed"
- * (a password that wasn't chosen from a link to the mailbox), or null (no access).
- */
-export type Access = Membership | "signup" | "unconfirmed" | null;
+/** A membership, "signup" (Google user with no allow-list entry), or null (no access). */
+export type Access = Membership | "signup" | null;
 
-/**
- * False for a password sign-in our function hasn't confirmed (rules `verified`,
- * functions/src/passwordAccess.ts). Re-reads the token once: the saved one may
- * be older than the confirmation.
- */
-export async function passwordConfirmed(user: User): Promise<boolean> {
-  const ok = async (refresh: boolean) => {
-    const t = await user.getIdTokenResult(refresh);
-    return (
-      t.signInProvider !== "password" ||
-      t.claims.mailbox === normalizeEmail(user.email ?? "")
-    );
-  };
-  return (await ok(false)) || (await ok(true));
+/** Google sign-in only, with a verified email (rules `verified`, functions/src/access.ts). */
+async function signedInWithGoogle(user: User): Promise<boolean> {
+  return (
+    user.emailVerified &&
+    (await user.getIdTokenResult()).signInProvider === "google.com"
+  );
 }
 
 /**
  * Resolves what the signed-in user may access: superadmin, a member of one clinic
  * (via their allow-list entry), "signup" (no allow-list entry at all, so they can
- * set up their own clinic), or null (unassigned entry, no email, or the read was
+ * set up their own clinic), or null (not a Google sign-in, unassigned entry, no email, or the read was
  * permission-denied). Any other failure (e.g. offline) is rethrown so callers
  * don't mistake it for no access.
  */
 export async function getAccess(user: User): Promise<Access> {
   if (!user.email) return null;
-  if (!(await passwordConfirmed(user))) return "unconfirmed";
+  if (!(await signedInWithGoogle(user))) return null;
   if (isSuperadmin(user.email))
     return { superadmin: true, clinicId: null, owner: false };
   try {

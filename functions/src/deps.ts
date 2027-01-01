@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { initializeApp, getApps } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { KeyManagementServiceClient } from "@google-cloud/kms";
 import { kmsCrypto, KMS_KEY } from "./crypto.js";
@@ -26,23 +25,8 @@ export interface Tx extends Pick<Store, "get" | "set" | "delete"> {
   phoneAppointments(collection: string, phone: string, from: number, max: number): Promise<Record<string, unknown>[]>;
 }
 
-export interface AuthUser {
-  uid: string;
-  claims: Record<string, unknown>;
-  providers: { id: string; email: string }[];
-}
-export interface Users {
-  getByEmail(email: string): Promise<AuthUser | null>;
-  /** Null when the email was registered in the meantime. */
-  create(email: string, password: string): Promise<string | null>;
-  setClaims(uid: string, claims: Record<string, unknown>): Promise<void>;
-  /** Replaces the password, unlinks providers and ends every session. */
-  secure(uid: string, password: string, unlink: string[]): Promise<void>;
-}
-
 export interface Deps {
   store: Store;
-  users: Users;
   kms: {
     encrypt(plain: string, aad: string): Promise<string>;
     decrypt(cipher: string, aad: string): Promise<string>;
@@ -133,41 +117,8 @@ export function realDeps(): Deps {
     encrypt: (plain, aad) => lazy().encrypt(plain, aad),
     decrypt: (cipher, aad) => lazy().decrypt(cipher, aad),
   };
-  const auth = getAuth();
-  const codeOf = (e: unknown) => (e as { code?: string }).code;
-  const users: Users = {
-    async getByEmail(email) {
-      try {
-        const u = await auth.getUserByEmail(email);
-        return {
-          uid: u.uid,
-          claims: u.customClaims ?? {},
-          providers: u.providerData.map((p) => ({ id: p.providerId, email: (p.email ?? "").toLowerCase() })),
-        };
-      } catch (e) {
-        if (codeOf(e) === "auth/user-not-found") return null;
-        throw e;
-      }
-    },
-    async create(email, password) {
-      try {
-        return (await auth.createUser({ email, password })).uid;
-      } catch (e) {
-        if (codeOf(e) === "auth/email-already-exists") return null;
-        throw e;
-      }
-    },
-    async setClaims(uid, claims) {
-      await auth.setCustomUserClaims(uid, claims);
-    },
-    async secure(uid, password, unlink) {
-      await auth.updateUser(uid, { password, ...(unlink.length ? { providersToUnlink: unlink } : {}) });
-      await auth.revokeRefreshTokens(uid);
-    },
-  };
   return {
     store,
-    users,
     kms,
     fetch,
     now: Date.now,

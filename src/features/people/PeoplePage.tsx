@@ -159,8 +159,8 @@ export default function PeoplePage() {
           })}
         </QueryStates>
         <Typography sx={{ fontSize: 13, color: "text.secondary", mt: 2 }}>
-          Invited people sign in with Google, or with Create account on the
-          login page, then tap Join. They have no access until they do.
+          Invited people sign in with the Google account for that email, then
+          tap Join. They have no access until they do.
         </Typography>
       </Box>
       <Box
